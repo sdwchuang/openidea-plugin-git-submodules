@@ -1,0 +1,39 @@
+id = "shida.git-submodules"
+name = "Git Submodules"
+version = "0.2.0"
+description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree."
+authors = ["shida"]
+homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
+license = "MIT"
+icon = "icon.svg"
+change-notes = "0.2.0 - fetch a single repository from the menu, settings for concurrency and untracked files, silent in plain single-repository projects. 0.1.0 - first release."
+categories = ["vcs"]
+engines.openidea = "^1.19"
+wasm = "dist/plugin.wasm"
+activation = ["on-schedule:600", "on-event:editor-focused", "on-event:vcs-changed", "on-command:*"]
+
+[capabilities]
+required = ["project.read", "vcs.read", "events", "storage"]
+optional = ["process:git"]
+
+[capabilities.reasons]
+"process:git" = "Runs git status and git fetch to report each submodule's branch, ahead/behind and dirty counts. Read-only: the working tree is never changed, and fetching only updates remote refs."
+
+[[contributes.settings]]
+schema = "settings.schema.json"
+title = "Git Submodules"
+
+[[contributes.commands]]
+id = "refresh"
+title = "Git Submodules: Refresh"
+category = "Git Submodules"
+
+[[contributes.commands]]
+id = "fetch-all"
+title = "Git Submodules: Fetch All"
+category = "Git Submodules"
+
+[[contributes.commands]]
+id = "fetch-one"
+title = "Git Submodules: Fetch One Repository"
+category = "Git Submodules"
