@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "publishers": [
+    {
+      "id": "shida",
+      "name": "shida",
+      "keys": [
+        {
+          "key": "ewV/p21qGmu/WQMV9rD6Ag5B5LvOqh47/vmr3qEPHAc=",
+          "revoked": false
+        }
+      ]
+    }
+  ],
+  "plugins": [
+    {
+      "id": "shida.git-submodules",
+      "name": "Git Submodules",
+      "version": "0.2.0",
+      "description": "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree.",
+      "authors": [
+        "shida"
+      ],
+      "publisher": "shida",
+      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.2.0/shida.git-submodules-0.2.0.oiplugin",
+      "digest": "44196bd1bd42300c9fd2fe7f1594e6e5086f0c4f549c7d7a82b53ad0387877d9",
+      "capabilities": [
+        "project.read",
+        "vcs.read",
+        "events",
+        "storage",
+        "process:git"
+      ],
+      "engine": "^1.19, ^1.19",
+      "categories": [
+        "vcs"
+      ],
+      "icon": {
+        "light": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\">\r\n  <g fill=\"none\" stroke=\"#4C9A52\" stroke-width=\"1.6\" stroke-linecap=\"round\">\r\n    <path d=\"M4.5 3.6v6.2a2.6 2.6 0 0 0 2.6 2.6h3.4\"/>\r\n  </g>\r\n  <circle cx=\"4.5\" cy=\"2.2\" r=\"1.6\" fill=\"#4C9A52\"/>\r\n  <circle cx=\"4.5\" cy=\"10.6\" r=\"1.6\" fill=\"#4C9A52\"/>\r\n  <circle cx=\"12.2\" cy=\"12.4\" r=\"1.6\" fill=\"#4C9A52\"/>\r\n</svg>",
+        "dark": null
+      },
+      "homepage": "https://github.com/sdwchuang/openidea-plugin-git-submodules",
+      "notes": "0.2.0 - fetch a single repository from the menu, settings for concurrency and untracked files, silent in plain single-repository projects. 0.1.0 - first release.",
+      "downloads": null,
+      "featured": false,
+      "suggest": []
+    }
+  ],
+  "revoked": []
+}
