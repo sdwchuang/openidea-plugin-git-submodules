@@ -17,6 +17,19 @@ each submodule — with its branch, ahead/behind and dirty counts.
   at your `git` executable. Without it the plugin still shows branches and
   ahead counts, but no behind/dirty counts and no fetch.
 
+## Why the `process:git` capability
+
+The plugin API reports a repository's branch and how far ahead it is, but not
+how far behind, nor how many files are dirty. Those two numbers come from
+`git status --porcelain=v2 --branch`; `Fetch All` and the per-repository menu
+entry run `git fetch --prune`.
+
+Both are read-only with respect to the working tree: `git fetch` updates
+remote-tracking refs only, and every scan runs `git --no-optional-locks status`
+so it never writes the index. Without the capability the plugin still shows
+branches and ahead counts, and the fetch commands report that git is not
+approved instead of running.
+
 ## Settings
 
 | Key | Default | Meaning |
