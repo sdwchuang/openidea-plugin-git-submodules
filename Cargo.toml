@@ -1,0 +1,24 @@
+[package]
+name = "openidea-plugin-git-submodules"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The plugin SDK is vendored so this package builds offline: it is the
+# `sdk/rust/openidea-plugin` crate of OpenIDEA `v0.1.56` (Apache-2.0,
+# unmodified apart from dropping its standalone `[workspace]` marker).
+# Replace the folder when moving to a newer plugin API.
+openidea-plugin = { path = "sdk/openidea-plugin" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

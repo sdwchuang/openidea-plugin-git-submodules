@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "parallel": {
+      "type": "integer",
+      "title": "Concurrent git processes",
+      "description": "How many git status runs may overlap during a scan. 1 keeps the scan fully serial, so it never competes with your own git commands for the index; higher values finish sooner.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 8
+    },
+    "includeUntracked": {
+      "type": "boolean",
+      "title": "Count untracked files",
+      "description": "Off by default: scanning untracked directories is the slowest part of git status on large checkouts, so the dirty count then covers tracked changes only.",
+      "default": false
+    }
+  }
+}

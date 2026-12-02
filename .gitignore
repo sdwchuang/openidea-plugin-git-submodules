@@ -1,0 +1,5 @@
+target/
+dist/
+dev-env.local.ps1
+*.oiplugin
+market-index.json
