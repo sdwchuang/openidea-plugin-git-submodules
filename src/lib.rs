@@ -43,7 +43,11 @@ pub struct GitSubmodules {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Repo {
     name: String,
+    /// The worktree root as Git reports it; it may enclose the open project.
     root: String,
+    /// The path to annotate in the project tree, always inside the open project
+    /// (the project root itself when `root` encloses it).
+    note_path: String,
     branch: String,
     has_upstream: bool,
     ahead: u32,
@@ -84,6 +88,13 @@ fn normalize(path: &str) -> String {
 
 fn same_path(left: &str, right: &str) -> bool {
     normalize(left).eq_ignore_ascii_case(&normalize(right))
+}
+
+/// Whether `path` is `root` itself or below it.
+fn is_within(root: &str, path: &str) -> bool {
+    let root = normalize(root).to_lowercase();
+    let path = normalize(path).to_lowercase();
+    path == root || path.starts_with(&format!("{root}/"))
 }
 
 /// A numeric setting, clamped to what the plugin can honour.
@@ -176,10 +187,11 @@ fn git_states(project: &Project, roots: &[String]) -> HashMap<String, (u32, u32,
 
 fn collect_one(
     project: &Project,
-    root: &str,
+    query_path: &str,
+    note_path: &str,
     status: Option<(u32, u32, u32)>,
 ) -> Result<Option<Repo>, Error> {
-    let Some(info) = project.vcs_repository_at(root)? else {
+    let Some(info) = project.vcs_repository_at(query_path)? else {
         return Ok(None);
     };
     let branch = match (&info.branch, &info.commit) {
@@ -191,6 +203,7 @@ fn collect_one(
     Ok(Some(Repo {
         name: short_name(&info.root),
         root: info.root,
+        note_path: note_path.to_owned(),
         branch,
         has_upstream: info.upstream.is_some(),
         ahead,
@@ -311,9 +324,10 @@ fn decorate(repos: &[Repo]) {
     let _ = host::clear_file_decorations(TREE_SET);
     for repo in repos {
         let tooltip = format!("{}\n{}", repo.root, repo.label());
-        if let Err(e) = host::set_file_note(&repo.root, TREE_SET, &tree_note(repo), Some(&tooltip))
+        if let Err(e) =
+            host::set_file_note(&repo.note_path, TREE_SET, &tree_note(repo), Some(&tooltip))
         {
-            host::log(LogLevel::Warn, &format!("note {}: {e}", repo.root));
+            host::log(LogLevel::Warn, &format!("note {}: {e}", repo.note_path));
         }
     }
 }
@@ -381,6 +395,7 @@ impl GitSubmodules {
     /// repository, past the ordinary call budget, so the scan is a task.
     fn refresh(&mut self, project: &Project) -> Result<(), Error> {
         let task = host::begin_task("Scanning Git repositories", false);
+        let project_root = project.root()?;
         let mut roots = project.vcs_roots()?;
         roots.sort();
         roots.dedup();
@@ -395,11 +410,25 @@ impl GitSubmodules {
                 return Err(Error::Cancelled);
             }
             task.report(index as u32, Some(total), None);
-            if let Some(repo) = collect_one(project, root, states.get(root).copied())? {
+            // `vcs_roots` also returns a worktree that encloses the open project
+            // (a workspace opened below its super-project). That root is outside
+            // the project, where `vcs_repository_at` refuses to look, so ask for
+            // the repository through the project root and annotate it there.
+            let (query_path, note_path) = if is_within(&project_root, root) {
+                (root.as_str(), root.as_str())
+            } else {
+                (project_root.as_str(), project_root.as_str())
+            };
+            if let Some(repo) =
+                collect_one(project, query_path, note_path, states.get(root).copied())?
+            {
                 repos.push(repo);
             }
         }
         task.report(total, Some(total), None);
+        // Several enclosing roots can resolve to the same repository.
+        repos.sort_by(|a, b| a.root.cmp(&b.root));
+        repos.dedup_by(|a, b| a.root == b.root);
         repos.sort_by(|a, b| a.name.cmp(&b.name));
         self.repos = repos;
         if is_workspace(project, &self.repos) {
@@ -491,6 +520,7 @@ mod tests {
         Repo {
             name: name.to_owned(),
             root: format!("/p/{name}"),
+            note_path: format!("/p/{name}"),
             branch: "dev".to_owned(),
             has_upstream: true,
             ahead,
@@ -569,5 +599,46 @@ mod tests {
     fn paths_compare_ignoring_separators_and_case() {
         assert!(same_path("C:\\Work\\Core", "C:/work/core"));
         assert!(!same_path("C:\\work\\core", "C:\\work\\core2"));
+    }
+
+    #[test]
+    fn paths_are_within_a_root() {
+        assert!(is_within("/p/workspace", "/p/workspace"));
+        assert!(is_within("/p/workspace", "/p/workspace/vendor/core"));
+        assert!(is_within("C:\\work", "c:/work/core"));
+        assert!(!is_within("/p/workspace", "/p"));
+    }
+
+    /// A workspace opened below its super-project: `vcs_roots` returns the
+    /// enclosing worktree too, and querying it directly is outside the project.
+    #[test]
+    fn an_open_subdirectory_reports_its_enclosing_superproject() {
+        use openidea_plugin::RepositoryInfo;
+        use openidea_plugin::mock::MockHost;
+
+        let host = MockHost::install();
+        host.set_project_root(Some("/project/workspace"));
+        let repository = |root: &str, relative: &str, branch: &str| RepositoryInfo {
+            root: root.to_owned(),
+            relative_path: relative.to_owned(),
+            branch: Some(branch.to_owned()),
+            commit: Some("0123456789abcdef".to_owned()),
+            upstream: None,
+            ahead: 0,
+            remotes: Vec::new(),
+        };
+        host.set_vcs_repositories(vec![
+            repository("/project", "", "main"),
+            repository("/project/workspace/vendor/core", "vendor/core", "dev"),
+        ]);
+
+        let mut plugin = GitSubmodules::default();
+        plugin
+            .run_command("refresh", &host.invocation(), None)
+            .expect("an enclosing worktree root must not abort the refresh");
+
+        let items = host.status_items();
+        let item = items.get("repos").expect("a status item is installed");
+        assert!(item.text.contains("2 repos"), "{}", item.text);
     }
 }
