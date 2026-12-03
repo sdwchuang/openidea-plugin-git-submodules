@@ -21,10 +21,6 @@ use openidea_plugin::{
 };
 
 const ITEM: &str = "repos";
-/// Project-tree annotation set, so the notes can be replaced in one go.
-const TREE_SET: &str = "submodule-status";
-/// The file the focused editor holds, from the last `editor-focused` event.
-const FOCUSED: &str = "focused-path";
 /// Status bar menus hold at most 64 entries.
 const MENU_LIMIT: usize = 62;
 /// Settings keys (see `settings.schema.json`).
@@ -34,12 +30,11 @@ const DEFAULT_PARALLEL: u32 = 4;
 
 #[derive(Default)]
 pub struct GitSubmodules {
-    /// The last scan, kept between events: a focus change re-renders it instead
-    /// of running git again for every repository.
-    repos: Vec<Repo>,
-    /// The project that scan belongs to. A window can switch to another
-    /// project, and the previous project's repositories must not survive it.
-    scanned_root: String,
+    /// The last scan of each open project, keyed by project root. Two windows
+    /// keep their own repositories instead of overwriting each other.
+    scans: HashMap<String, Vec<Repo>>,
+    /// Whether the global status item that earlier versions set was removed.
+    legacy_item_cleared: bool,
 }
 
 /// One repository of the project: the super-project itself or a submodule.
@@ -91,6 +86,27 @@ fn normalize(path: &str) -> String {
 
 fn same_path(left: &str, right: &str) -> bool {
     normalize(left).eq_ignore_ascii_case(&normalize(right))
+}
+
+/// The cache key of a project root.
+fn project_key(root: &str) -> String {
+    normalize(root).to_lowercase()
+}
+
+/// A short, stable annotation-set id per project: each window replaces its own
+/// tree notes without clearing another project's set.
+fn tree_set(root: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in project_key(root).bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("submodule-status-{hash:016x}")
+}
+
+/// The remembered focused path is per project too.
+fn focus_key(root: &str) -> String {
+    format!("focused-path:{}", tree_set(root))
 }
 
 /// Whether `path` is `root` itself or below it.
@@ -289,12 +305,15 @@ fn menu(repos: &[Repo]) -> Vec<StatusMenuEntry> {
 /// Puts the focused repository (or the list summary) in the status bar, with
 /// the repository list behind a click. A single-repository project shows that
 /// repository; a workspace shows how many it holds.
-fn render(repos: &[Repo]) -> Result<(), Error> {
+fn render(project: &Project, repos: &[Repo]) -> Result<(), Error> {
     if repos.is_empty() {
-        host::remove_status_item(ITEM);
+        let _ = host::remove_window_status_item(ITEM);
         return Ok(());
     }
-    let focused = storage::get(FOCUSED).ok().flatten();
+    let focused = project
+        .root()
+        .ok()
+        .and_then(|root| storage::get(&focus_key(&root)).ok().flatten());
     let text = focused
         .as_deref()
         .and_then(|path| repo_of_path(repos, path))
@@ -306,18 +325,18 @@ fn render(repos: &[Repo]) -> Result<(), Error> {
         tooltip: Some(tooltip(repos)),
         command: None,
     };
-    host::set_status_item_menu(ITEM, &item, &menu(repos))
+    // A window-level item: a second window showing another project keeps its own.
+    host::set_window_status_item_menu(ITEM, &item, &menu(repos))
 }
 
 /// Writes the status of every repository after its folder in the project tree.
 /// The IDE renders one annotation per path, and a note is the only form that
 /// carries the branch and the counts, so the text wins over a badge and colour.
-fn decorate(repos: &[Repo]) {
-    let _ = host::clear_file_decorations(TREE_SET);
+fn decorate(repos: &[Repo], set: &str) {
+    let _ = host::clear_file_decorations(set);
     for repo in repos {
         let tooltip = format!("{}\n{}", repo.root, repo.label());
-        if let Err(e) =
-            host::set_file_note(&repo.note_path, TREE_SET, &tree_note(repo), Some(&tooltip))
+        if let Err(e) = host::set_file_note(&repo.note_path, set, &tree_note(repo), Some(&tooltip))
         {
             host::log(LogLevel::Warn, &format!("note {}: {e}", repo.note_path));
         }
@@ -383,14 +402,28 @@ fn fetch_one(project: &Project, repo: &Repo) -> Result<(), Error> {
 }
 
 impl GitSubmodules {
-    /// Rescans when nothing is cached yet, or when the cache belongs to another
-    /// project (the window was switched to a different one).
+    /// The cached scan of `project`, when it has one.
+    fn cached(&self, project: &Project) -> Option<&Vec<Repo>> {
+        project
+            .root()
+            .ok()
+            .and_then(|root| self.scans.get(&project_key(&root)))
+    }
+
+    /// Rescans when this project has no scan yet.
     fn ensure_scanned(&mut self, project: &Project) -> Result<(), Error> {
-        let root = project.root()?;
-        if self.repos.is_empty() || !same_path(&self.scanned_root, &root) {
+        if self.cached(project).is_none() {
             self.refresh(project)?;
         }
         Ok(())
+    }
+
+    /// Removes the global status item that earlier versions set for every window.
+    fn clear_legacy_item(&mut self) {
+        if !self.legacy_item_cleared {
+            host::remove_status_item(ITEM);
+            self.legacy_item_cleared = true;
+        }
     }
 
     /// Rescans every worktree of the project. `git status` runs once per
@@ -432,15 +465,15 @@ impl GitSubmodules {
         repos.sort_by(|a, b| a.root.cmp(&b.root));
         repos.dedup_by(|a, b| a.root == b.root);
         repos.sort_by(|a, b| a.name.cmp(&b.name));
-        self.repos = repos;
-        self.scanned_root = project_root;
-        if self.repos.is_empty() {
-            let _ = host::clear_file_decorations(TREE_SET);
+        let set = tree_set(&project_root);
+        if repos.is_empty() {
+            let _ = host::clear_file_decorations(&set);
         } else {
-            decorate(&self.repos);
+            decorate(&repos, &set);
         }
+        self.scans.insert(project_key(&project_root), repos.clone());
         drop(task);
-        render(&self.repos)
+        render(project, &repos)
     }
 }
 
@@ -452,6 +485,7 @@ impl Plugin for GitSubmodules {
         arg: Option<&str>,
     ) -> Result<Option<String>, Error> {
         let project = ctx.project().ok_or("no project is open")?;
+        self.clear_legacy_item();
         match id {
             "refresh" => {
                 self.refresh(&project)?;
@@ -459,15 +493,16 @@ impl Plugin for GitSubmodules {
             }
             "fetch-all" => {
                 self.ensure_scanned(&project)?;
-                let message = fetch_all(&project, &self.repos)?;
+                let repos = self.cached(&project).cloned().unwrap_or_default();
+                let message = fetch_all(&project, &repos)?;
                 self.refresh(&project)?;
                 Ok(message)
             }
             "fetch-one" => {
                 let root = arg.ok_or("fetch-one needs a repository path")?;
                 self.ensure_scanned(&project)?;
-                let repo = self
-                    .repos
+                let repos = self.cached(&project).cloned().unwrap_or_default();
+                let repo = repos
                     .iter()
                     .find(|repo| same_path(&repo.root, root))
                     .cloned()
@@ -481,37 +516,30 @@ impl Plugin for GitSubmodules {
     }
 
     fn handle_events(&mut self, events: &[Event], ctx: &Invocation) {
-        let mut rescan = self.repos.is_empty();
+        let Some(project) = ctx.project() else {
+            return;
+        };
+        self.clear_legacy_item();
+        let root = project.root().unwrap_or_default();
+        let mut rescan = self.cached(&project).is_none();
         for event in events {
             match event {
                 Event::EditorFocused(Some(path)) => {
-                    let _ = storage::set(FOCUSED, path);
+                    let _ = storage::set(&focus_key(&root), path);
                 }
                 Event::Scheduled | Event::VcsChanged(_) => rescan = true,
                 _ => {}
             }
         }
-        let Some(project) = ctx.project() else {
-            return;
-        };
-        // A window can switch to another project; the previous scan and the path
-        // remembered from the old project are meaningless there.
-        if !self.scanned_root.is_empty()
-            && project
-                .root()
-                .is_ok_and(|root| !same_path(&self.scanned_root, &root))
-        {
-            self.repos.clear();
-            self.scanned_root.clear();
-            let _ = storage::delete(FOCUSED);
-            rescan = true;
-        }
-        // A focus change only re-renders the last scan; git runs on schedule,
-        // on a VCS change and on the first event after activation.
+        // A focus change only re-renders this project's last scan; git runs on
+        // schedule, on a VCS change and on the first event after activation.
         let result = if rescan {
             self.refresh(&project)
         } else {
-            render(&self.repos)
+            match self.cached(&project) {
+                Some(repos) => render(&project, repos),
+                None => Ok(()),
+            }
         };
         if let Err(e) = result
             && e != Error::Cancelled
@@ -655,10 +683,11 @@ mod tests {
         assert!(item.text.contains("2 repos"), "{}", item.text);
     }
 
-    /// A window switched to another project must not keep showing the previous
-    /// project's repositories (a single-repository project stays silent).
+    /// Two projects keep their own scan: switching the window shows that
+    /// project's repositories, and going back re-renders the first project's
+    /// cached list instead of the other one's.
     #[test]
-    fn another_project_discards_the_previous_scan() {
+    fn two_projects_keep_their_own_scan() {
         let host = MockHost::install();
         host.set_project_root(Some("/workspace"));
         host.set_vcs_repositories(vec![
@@ -669,7 +698,7 @@ mod tests {
         let mut plugin = GitSubmodules::default();
         plugin.handle_events(&[Event::Scheduled], &host.invocation());
         assert!(
-            host.status_items().contains_key("repos"),
+            host.status_items()["repos"].text.contains("2 repos"),
             "the workspace reports its repositories"
         );
 
@@ -679,10 +708,15 @@ mod tests {
             &[Event::EditorFocused(Some("/plain/src/main.rs".into()))],
             &host.invocation(),
         );
-        let items = host.status_items();
-        let item = items
-            .get("repos")
-            .expect("a single-repository project shows its repository");
+        let item = &host.status_items()["repos"];
         assert!(item.text.contains("plain"), "{}", item.text);
+
+        // Back to the first project: its own list comes back from the cache.
+        host.set_project_root(Some("/workspace"));
+        plugin.handle_events(&[], &host.invocation());
+        assert!(
+            host.status_items()["repos"].text.contains("2 repos"),
+            "the first project keeps its own scan"
+        );
     }
 }
