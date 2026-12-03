@@ -37,6 +37,9 @@ pub struct GitSubmodules {
     /// The last scan, kept between events: a focus change re-renders it instead
     /// of running git again for every repository.
     repos: Vec<Repo>,
+    /// The project that scan belongs to. A window can switch to another
+    /// project, and the previous project's repositories must not survive it.
+    scanned_root: String,
 }
 
 /// One repository of the project: the super-project itself or a submodule.
@@ -391,6 +394,16 @@ fn fetch_one(project: &Project, repo: &Repo) -> Result<(), Error> {
 }
 
 impl GitSubmodules {
+    /// Rescans when nothing is cached yet, or when the cache belongs to another
+    /// project (the window was switched to a different one).
+    fn ensure_scanned(&mut self, project: &Project) -> Result<(), Error> {
+        let root = project.root()?;
+        if self.repos.is_empty() || !same_path(&self.scanned_root, &root) {
+            self.refresh(project)?;
+        }
+        Ok(())
+    }
+
     /// Rescans every worktree of the project. `git status` runs once per
     /// repository, past the ordinary call budget, so the scan is a task.
     fn refresh(&mut self, project: &Project) -> Result<(), Error> {
@@ -431,6 +444,7 @@ impl GitSubmodules {
         repos.dedup_by(|a, b| a.root == b.root);
         repos.sort_by(|a, b| a.name.cmp(&b.name));
         self.repos = repos;
+        self.scanned_root = project_root;
         if is_workspace(project, &self.repos) {
             decorate(&self.repos);
         } else {
@@ -455,18 +469,14 @@ impl Plugin for GitSubmodules {
                 Ok(None)
             }
             "fetch-all" => {
-                if self.repos.is_empty() {
-                    self.refresh(&project)?;
-                }
+                self.ensure_scanned(&project)?;
                 let message = fetch_all(&project, &self.repos)?;
                 self.refresh(&project)?;
                 Ok(message)
             }
             "fetch-one" => {
                 let root = arg.ok_or("fetch-one needs a repository path")?;
-                if self.repos.is_empty() {
-                    self.refresh(&project)?;
-                }
+                self.ensure_scanned(&project)?;
                 let repo = self
                     .repos
                     .iter()
@@ -495,6 +505,18 @@ impl Plugin for GitSubmodules {
         let Some(project) = ctx.project() else {
             return;
         };
+        // A window can switch to another project; the previous scan and the path
+        // remembered from the old project are meaningless there.
+        if !self.scanned_root.is_empty()
+            && project
+                .root()
+                .is_ok_and(|root| !same_path(&self.scanned_root, &root))
+        {
+            self.repos.clear();
+            self.scanned_root.clear();
+            let _ = storage::delete(FOCUSED);
+            rescan = true;
+        }
         // A focus change only re-renders the last scan; git runs on schedule,
         // on a VCS change and on the first event after activation.
         let result = if rescan {
@@ -515,6 +537,20 @@ register_plugin!(GitSubmodules);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openidea_plugin::RepositoryInfo;
+    use openidea_plugin::mock::MockHost;
+
+    fn repository(root: &str, relative: &str, branch: &str) -> RepositoryInfo {
+        RepositoryInfo {
+            root: root.to_owned(),
+            relative_path: relative.to_owned(),
+            branch: Some(branch.to_owned()),
+            commit: Some("0123456789abcdef".to_owned()),
+            upstream: None,
+            ahead: 0,
+            remotes: Vec::new(),
+        }
+    }
 
     fn repo(name: &str, ahead: u32, behind: u32, dirty: u32) -> Repo {
         Repo {
@@ -613,20 +649,8 @@ mod tests {
     /// enclosing worktree too, and querying it directly is outside the project.
     #[test]
     fn an_open_subdirectory_reports_its_enclosing_superproject() {
-        use openidea_plugin::RepositoryInfo;
-        use openidea_plugin::mock::MockHost;
-
         let host = MockHost::install();
         host.set_project_root(Some("/project/workspace"));
-        let repository = |root: &str, relative: &str, branch: &str| RepositoryInfo {
-            root: root.to_owned(),
-            relative_path: relative.to_owned(),
-            branch: Some(branch.to_owned()),
-            commit: Some("0123456789abcdef".to_owned()),
-            upstream: None,
-            ahead: 0,
-            remotes: Vec::new(),
-        };
         host.set_vcs_repositories(vec![
             repository("/project", "", "main"),
             repository("/project/workspace/vendor/core", "vendor/core", "dev"),
@@ -640,5 +664,35 @@ mod tests {
         let items = host.status_items();
         let item = items.get("repos").expect("a status item is installed");
         assert!(item.text.contains("2 repos"), "{}", item.text);
+    }
+
+    /// A window switched to another project must not keep showing the previous
+    /// project's repositories (a single-repository project stays silent).
+    #[test]
+    fn another_project_discards_the_previous_scan() {
+        let host = MockHost::install();
+        host.set_project_root(Some("/workspace"));
+        host.set_vcs_repositories(vec![
+            repository("/workspace", "", "dev"),
+            repository("/workspace/sub", "sub", "dev"),
+        ]);
+
+        let mut plugin = GitSubmodules::default();
+        plugin.handle_events(&[Event::Scheduled], &host.invocation());
+        assert!(
+            host.status_items().contains_key("repos"),
+            "the workspace reports its repositories"
+        );
+
+        host.set_project_root(Some("/plain"));
+        host.set_vcs_repositories(vec![repository("/plain", "", "main")]);
+        plugin.handle_events(
+            &[Event::EditorFocused(Some("/plain/src/main.rs".into()))],
+            &host.invocation(),
+        );
+        assert!(
+            !host.status_items().contains_key("repos"),
+            "a plain single-repository project stays silent"
+        );
     }
 }
