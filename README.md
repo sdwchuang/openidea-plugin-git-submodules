@@ -47,8 +47,9 @@ and on demand. Moving the focus between files never runs git.
   checkout.
 - The scan is a background task and reports progress once per repository. With
   the default concurrency it takes a few seconds for two dozen repositories.
-- A plain single-repository project is left alone: the IDE's own branch widget
-  already covers it.
+- A single-repository project shows that repository on its own (the IDE's own
+  branch widget may sit beside it); a workspace shows the repository count and
+  one line per repository.
 - The IDE renders one annotation per path, so the project tree shows text rather
   than colour.
 
