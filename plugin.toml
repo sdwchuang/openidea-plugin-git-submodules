@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.2.2"
+version = "0.2.3"
 description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.2.2 - switching a window to another project now drops the previous project's repositories. 0.2.1 - a workspace opened below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings, silent in single-repository projects. 0.1.0 - first release."
+change-notes = "0.2.3 - a single-repository project now shows its own repository instead of staying silent. 0.2.2 - switching a window to another project drops the previous project. 0.2.1 - a workspace opened below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"

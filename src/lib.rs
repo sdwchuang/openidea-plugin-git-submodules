@@ -286,23 +286,11 @@ fn menu(repos: &[Repo]) -> Vec<StatusMenuEntry> {
     entries
 }
 
-/// A workspace holds more than one repository, or a repository that is not the
-/// project root. A plain single-repository project is the IDE's own branch
-/// widget's job.
-fn is_workspace(project: &Project, repos: &[Repo]) -> bool {
-    if repos.len() > 1 {
-        return true;
-    }
-    match (repos.first(), project.root()) {
-        (Some(repo), Ok(root)) => !same_path(&repo.root, &root),
-        _ => false,
-    }
-}
-
-/// Puts the focused repository (or the workspace summary) in the status bar,
-/// with the repository list behind a click.
-fn render(project: &Project, repos: &[Repo]) -> Result<(), Error> {
-    if !is_workspace(project, repos) {
+/// Puts the focused repository (or the list summary) in the status bar, with
+/// the repository list behind a click. A single-repository project shows that
+/// repository; a workspace shows how many it holds.
+fn render(repos: &[Repo]) -> Result<(), Error> {
+    if repos.is_empty() {
         host::remove_status_item(ITEM);
         return Ok(());
     }
@@ -310,6 +298,7 @@ fn render(project: &Project, repos: &[Repo]) -> Result<(), Error> {
     let text = focused
         .as_deref()
         .and_then(|path| repo_of_path(repos, path))
+        .or_else(|| repos.first().filter(|_| repos.len() == 1))
         .map(Repo::label)
         .unwrap_or_else(|| summary(repos));
     let item = StatusItem {
@@ -445,13 +434,13 @@ impl GitSubmodules {
         repos.sort_by(|a, b| a.name.cmp(&b.name));
         self.repos = repos;
         self.scanned_root = project_root;
-        if is_workspace(project, &self.repos) {
-            decorate(&self.repos);
-        } else {
+        if self.repos.is_empty() {
             let _ = host::clear_file_decorations(TREE_SET);
+        } else {
+            decorate(&self.repos);
         }
         drop(task);
-        render(project, &self.repos)
+        render(&self.repos)
     }
 }
 
@@ -522,7 +511,7 @@ impl Plugin for GitSubmodules {
         let result = if rescan {
             self.refresh(&project)
         } else {
-            render(&project, &self.repos)
+            render(&self.repos)
         };
         if let Err(e) = result
             && e != Error::Cancelled
@@ -690,9 +679,10 @@ mod tests {
             &[Event::EditorFocused(Some("/plain/src/main.rs".into()))],
             &host.invocation(),
         );
-        assert!(
-            !host.status_items().contains_key("repos"),
-            "a plain single-repository project stays silent"
-        );
+        let items = host.status_items();
+        let item = items
+            .get("repos")
+            .expect("a single-repository project shows its repository");
+        assert!(item.text.contains("plain"), "{}", item.text);
     }
 }
