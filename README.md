@@ -10,11 +10,11 @@ each submodule — with its branch, ahead/behind and dirty counts.
   worktrees `git status` answered for, and one line per repository.
 - **Click the item**: the list of every repository, `Refresh now`, and
   `Fetch all`; picking a repository runs `git fetch --prune` on that one only.
-- **Project tree**: each repository folder carries a note such as `dev+1-2*3`
-  (ahead, behind, dirty). It is one ASCII token because of how the tree renders a
-  note: the characters the status bar draws (`↑ ↓ ✎`) are dropped, and only the
-  first whitespace-separated part is kept. A branch with no counts shows just its
-  name.
+- **Project tree**: each repository folder carries a badge for the number waiting on
+  you — `-1` behind, `*4` dirty, `+3` ahead (a two-digit count collapses to its
+  mark), in the theme's colour for that state. Hover it for the branch, the root
+  and all three counts. The folder's own branch label is the IDE's, not this
+  plugin's: a note set here is replaced by it, which is why the counts are a badge.
 - **Commands**: `Git Submodules: Refresh`, `Fetch All`, `Fetch One Repository`.
 
 ## Requirements
@@ -58,18 +58,17 @@ re-renders the last scan.
 - The dirty count excludes untracked files unless `includeUntracked` is on;
   scanning untracked directories is the slowest part of `git status` on a large
   checkout.
-- The status bar item and the tree notes are written from the same scan, in the
-  same call, so they always describe the same moment. They differ in form only:
-  the tree note is one ASCII token (`dev+1-2*3`), the status bar and the menu use
-  `dev ↑1 ↓2 ✎3`.
+- The status bar item and the tree badges are written from the same scan, in the
+  same call, so they always describe the same moment.
 - The scan is a background task and reports progress once per repository: in the
   status bar, in the tooltip and in the task list. With the default concurrency
   it takes a few seconds for two dozen repositories.
 - A single-repository project shows that repository on its own (the IDE's own
   branch widget may sit beside it); a workspace shows the repository count and
   one line per repository.
-- The IDE renders one annotation per path, so the project tree shows text rather
-  than colour.
+- The IDE renders one annotation per path, and for a repository root it draws the
+  branch itself; a note from a plugin loses to that, a badge does not. That is why
+  the tree shows a badge rather than text like `dev ↓6 ✎2`.
 
 ## Build
 

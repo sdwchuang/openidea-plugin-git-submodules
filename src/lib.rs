@@ -20,8 +20,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use openidea_plugin::host::{self, storage};
 use openidea_plugin::{
-    Error, Event, Invocation, LogLevel, NotificationLevel, Plugin, Project, StatusItem,
-    StatusMenuEntry, register_plugin,
+    Error, Event, FileDecoration, Invocation, LogLevel, NotificationLevel, Plugin, Project,
+    StatusItem, StatusMenuEntry, register_plugin,
 };
 
 const ITEM: &str = "repos";
@@ -341,25 +341,40 @@ fn repo_of_path<'a>(repos: &'a [Repo], path: &str) -> Option<&'a Repo> {
         .max_by_key(|repo| repo.root.len())
 }
 
-/// `dev+1-2*3`, the line shown after the folder name: ahead, behind, dirty.
-/// One ASCII token on purpose. Two things the tree does to a note are visible in
-/// the screenshots: it drops the characters the status bar draws (`↑ ↓ ✎` arrive
-/// as nothing) and it keeps only the first whitespace-separated part, so
-/// `dev +1 -2 *3` still arrives as `dev`.
-fn tree_note(repo: &Repo) -> String {
-    let mut out = repo.branch.clone();
-    if repo.has_upstream {
-        if repo.ahead > 0 {
-            out.push_str(&format!("+{}", repo.ahead));
-        }
-        if repo.behind > 0 {
-            out.push_str(&format!("-{}", repo.behind));
-        }
+/// The one number worth seeing at a glance, as at most two ASCII characters:
+/// behind first (a pull is waiting), then dirty, then ahead. A count above nine
+/// collapses to its mark; the exact numbers are in the tooltip.
+fn badge_of(repo: &Repo) -> Option<String> {
+    if repo.has_upstream && repo.behind > 0 {
+        return Some(count_badge('-', repo.behind));
     }
     if repo.dirty > 0 {
-        out.push_str(&format!("*{}", repo.dirty));
+        return Some(count_badge('*', repo.dirty));
     }
-    out
+    if repo.has_upstream && repo.ahead > 0 {
+        return Some(count_badge('+', repo.ahead));
+    }
+    None
+}
+
+fn count_badge(mark: char, count: u32) -> String {
+    if count > 9 {
+        mark.to_string()
+    } else {
+        format!("{mark}{count}")
+    }
+}
+
+/// The theme style of the badge: behind is a warning, dirty a modification, ahead
+/// new work.
+fn badge_style(repo: &Repo) -> &'static str {
+    if repo.has_upstream && repo.behind > 0 {
+        "removed"
+    } else if repo.dirty > 0 {
+        "modified"
+    } else {
+        "added"
+    }
 }
 
 /// How much of the project `git status` could answer for: the difference between
@@ -456,16 +471,26 @@ fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
     host::set_window_status_item_menu(ITEM, &item, &menu(scan, now))
 }
 
-/// Writes the status of every repository after its folder in the project tree.
-/// The IDE renders one annotation per path, and a note is the only form that
-/// carries the branch and the counts, so the text wins over a badge and colour.
+/// Writes each repository's state after its folder in the project tree. A badge
+/// rather than a note: a note is replaced by the IDE's own branch annotation for a
+/// repository root, so a note never reaches the tree there, while the badge does.
+/// The branch stays the IDE's; the badge carries the number that is waiting on you
+/// and the tooltip carries all three.
 fn decorate(repos: &[Repo], set: &str) {
     let _ = host::clear_file_decorations(set);
     for repo in repos {
-        let tooltip = format!("{}\n{}", repo.root, repo.label());
-        if let Err(e) = host::set_file_note(&repo.note_path, set, &tree_note(repo), Some(&tooltip))
-        {
-            host::log(LogLevel::Warn, &format!("note {}: {e}", repo.note_path));
+        let badge = badge_of(repo);
+        let item = FileDecoration {
+            style: badge
+                .as_ref()
+                .map(|_| badge_style(repo))
+                .unwrap_or_default()
+                .to_owned(),
+            badge,
+            tooltip: Some(format!("{}\n{}", repo.root, repo.label())),
+        };
+        if let Err(e) = host::set_file_decoration(&repo.note_path, set, &item) {
+            host::log(LogLevel::Warn, &format!("badge {}: {e}", repo.note_path));
         }
     }
 }
@@ -770,15 +795,24 @@ mod tests {
     }
 
     #[test]
-    fn tree_notes_show_the_branch_and_counts() {
-        assert_eq!(tree_note(&repo("core", 0, 0, 0)), "dev");
-        assert_eq!(tree_note(&repo("core", 1, 2, 3)), "dev+1-2*3");
-        let note = tree_note(&repo("core", 1, 2, 3));
+    fn the_badge_shows_the_number_that_is_waiting() {
+        assert_eq!(badge_of(&repo("core", 0, 0, 0)), None);
+        assert_eq!(badge_of(&repo("core", 0, 1, 4)).as_deref(), Some("-1"));
+        assert_eq!(badge_of(&repo("core", 0, 0, 4)).as_deref(), Some("*4"));
+        assert_eq!(badge_of(&repo("core", 3, 0, 0)).as_deref(), Some("+3"));
+        let note = badge_of(&repo("core", 1, 2, 3)).unwrap();
         assert!(note.is_ascii(), "the tree drops what the status bar draws");
         assert!(
             !note.contains(char::is_whitespace),
             "the tree keeps only the first whitespace-separated part"
         );
+    }
+
+    #[test]
+    fn a_two_digit_count_collapses_to_its_mark() {
+        assert_eq!(count_badge('-', 9), "-9");
+        assert_eq!(count_badge('-', 33), "-");
+        assert_eq!(badge_style(&repo("core", 0, 0, 0)), "added");
     }
 
     #[test]
