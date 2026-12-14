@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.3.4"
+version = "0.3.5"
 description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.3.4 - the project tree marks a repository with a state icon instead of a badge: the icon sits at the folder name, while the badge sat in a wide right-hand slot that read as belonging to another row. Red down = behind, amber = uncommitted changes, green up = ahead; a clean repository keeps the folder icon, and the tooltip carries the branch and all three counts. 0.3.0 - one scan writes the tree and the status bar, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
+change-notes = "0.3.5 - the project tree now shows both: the state icon at the folder name and a number in the tree's right-hand slot (-1 behind, *4 dirty, +3 ahead, two digits collapse to the mark), each in its own decoration set. 0.3.4 - a state icon replaces the folder icon. 0.3.0 - one scan writes the tree and the status bar, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"

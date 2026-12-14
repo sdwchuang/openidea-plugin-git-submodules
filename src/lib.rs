@@ -20,8 +20,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use openidea_plugin::host::{self, storage};
 use openidea_plugin::{
-    Error, Event, Invocation, LogLevel, NotificationLevel, Plugin, Project, StatusItem,
-    StatusMenuEntry, register_plugin,
+    Error, Event, FileDecoration, Invocation, LogLevel, NotificationLevel, Plugin, Project,
+    StatusItem, StatusMenuEntry, register_plugin,
 };
 
 const ITEM: &str = "repos";
@@ -131,6 +131,12 @@ fn tree_set(root: &str) -> String {
 /// The remembered focused path is per project too.
 fn focus_key(root: &str) -> String {
     format!("focused-path:{}", tree_set(root))
+}
+
+/// The badge rides in its own set: an icon and a badge are separate calls, and a
+/// separate set keeps either from replacing the other when the tree merges them.
+fn badge_set(root: &str) -> String {
+    format!("{}-badge", tree_set(root))
 }
 
 /// Whether `path` is `root` itself or below it.
@@ -341,6 +347,42 @@ fn repo_of_path<'a>(repos: &'a [Repo], path: &str) -> Option<&'a Repo> {
         .max_by_key(|repo| repo.root.len())
 }
 
+/// The number to show beside the folder, at most two ASCII characters: behind
+/// first (a pull is waiting), then dirty, then ahead. A count above nine collapses
+/// to its mark; the exact numbers are in the tooltip.
+fn badge_of(repo: &Repo) -> Option<String> {
+    if repo.has_upstream && repo.behind > 0 {
+        return Some(count_badge('-', repo.behind));
+    }
+    if repo.dirty > 0 {
+        return Some(count_badge('*', repo.dirty));
+    }
+    if repo.has_upstream && repo.ahead > 0 {
+        return Some(count_badge('+', repo.ahead));
+    }
+    None
+}
+
+fn count_badge(mark: char, count: u32) -> String {
+    if count > 9 {
+        mark.to_string()
+    } else {
+        format!("{mark}{count}")
+    }
+}
+
+/// The theme style of the badge: behind is a warning, dirty a modification, ahead
+/// new work.
+fn badge_style(repo: &Repo) -> &'static str {
+    if repo.has_upstream && repo.behind > 0 {
+        "removed"
+    } else if repo.dirty > 0 {
+        "modified"
+    } else {
+        "added"
+    }
+}
+
 /// The icon this repository's folder carries, from `[[contributes.fileIcons]]`:
 /// behind first (a pull is waiting), then dirty, then ahead. A clean repository
 /// keeps the IDE's own folder icon.
@@ -425,8 +467,10 @@ fn menu(scan: &Scan, now: u64) -> Vec<StatusMenuEntry> {
 fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
     let root = project.root().unwrap_or_default();
     let set = tree_set(&root);
+    let badges = badge_set(&root);
     if scan.repos.is_empty() {
         let _ = host::clear_file_decorations(&set);
+        let _ = host::clear_file_decorations(&badges);
         let _ = host::remove_window_status_item(ITEM);
         return Ok(());
     }
@@ -443,25 +487,36 @@ fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
         tooltip: Some(tooltip(scan, now)),
         command: None,
     };
-    // One writer for both surfaces: the tree notes are rewritten on every render,
-    // so a focus change or a re-render cannot leave the tree a scan behind.
-    decorate(&scan.repos, &set);
+    // One writer for both surfaces: the tree is rewritten on every render, so a
+    // focus change or a re-render cannot leave it a scan behind.
+    decorate(&scan.repos, &set, &badges);
     // A window-level item: a second window showing another project keeps its own.
     host::set_window_status_item_menu(ITEM, &item, &menu(scan, now))
 }
 
-/// Marks each repository's folder in the project tree with a state icon. An icon
-/// rather than a note or a badge: the IDE draws a repository root's branch itself
-/// and a note loses to it, and the badge sits in a wide right-hand slot that reads
-/// as belonging to another row. The icon replaces the folder's own, sits at the
-/// name, and carries the counts in its tooltip.
-fn decorate(repos: &[Repo], set: &str) {
+/// Marks each repository's folder in the project tree: an icon that replaces the
+/// folder's own (so the state sits at the name rather than in the tree's wide
+/// right-hand slot) and a badge that carries the number there. A note would have
+/// been simpler, but the IDE draws a repository root's branch itself and a note
+/// loses to it.
+fn decorate(repos: &[Repo], set: &str, badges: &str) {
     let _ = host::clear_file_decorations(set);
+    let _ = host::clear_file_decorations(badges);
     for repo in repos {
+        let tooltip = format!("{}\n{}", repo.root, repo.label());
+        if let Some(badge) = badge_of(repo) {
+            let item = FileDecoration {
+                badge: Some(badge),
+                style: badge_style(repo).to_owned(),
+                tooltip: Some(tooltip.clone()),
+            };
+            if let Err(e) = host::set_file_decoration(&repo.note_path, badges, &item) {
+                host::log(LogLevel::Warn, &format!("badge {}: {e}", repo.note_path));
+            }
+        }
         let Some(icon) = icon_of(repo) else {
             continue;
         };
-        let tooltip = format!("{}\n{}", repo.root, repo.label());
         if let Err(e) = host::set_file_icon(&repo.note_path, set, icon, Some(&tooltip)) {
             host::log(LogLevel::Warn, &format!("icon {}: {e}", repo.note_path));
         }
@@ -765,6 +820,15 @@ mod tests {
             ..repo("a", 0, 0, 0)
         };
         assert_eq!(local.label(), "a dev");
+    }
+
+    #[test]
+    fn the_badge_shows_the_number_that_is_waiting() {
+        assert_eq!(badge_of(&repo("core", 0, 0, 0)), None);
+        assert_eq!(badge_of(&repo("core", 0, 1, 4)).as_deref(), Some("-1"));
+        assert_eq!(badge_of(&repo("core", 0, 0, 4)).as_deref(), Some("*4"));
+        assert_eq!(badge_of(&repo("core", 3, 0, 0)).as_deref(), Some("+3"));
+        assert_eq!(count_badge('-', 33), "-");
     }
 
     #[test]

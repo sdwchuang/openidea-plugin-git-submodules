@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "openidea-plugin-git-submodules"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "openidea-plugin",
 ]
