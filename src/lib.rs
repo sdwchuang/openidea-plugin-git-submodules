@@ -20,8 +20,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use openidea_plugin::host::{self, storage};
 use openidea_plugin::{
-    Error, Event, FileDecoration, Invocation, LogLevel, NotificationLevel, Plugin, Project,
-    StatusItem, StatusMenuEntry, register_plugin,
+    Error, Event, Invocation, LogLevel, NotificationLevel, Plugin, Project, StatusItem,
+    StatusMenuEntry, register_plugin,
 };
 
 const ITEM: &str = "repos";
@@ -347,54 +347,30 @@ fn repo_of_path<'a>(repos: &'a [Repo], path: &str) -> Option<&'a Repo> {
         .max_by_key(|repo| repo.root.len())
 }
 
-/// The number to show beside the folder, at most two ASCII characters: behind
-/// first (a pull is waiting), then dirty, then ahead. A count above nine collapses
-/// to its mark; the exact numbers are in the tooltip.
-fn badge_of(repo: &Repo) -> Option<String> {
-    if repo.has_upstream && repo.behind > 0 {
-        return Some(count_badge('-', repo.behind));
-    }
-    if repo.dirty > 0 {
-        return Some(count_badge('*', repo.dirty));
-    }
-    if repo.has_upstream && repo.ahead > 0 {
-        return Some(count_badge('+', repo.ahead));
-    }
-    None
-}
-
-fn count_badge(mark: char, count: u32) -> String {
-    if count > 9 {
-        mark.to_string()
-    } else {
-        format!("{mark}{count}")
-    }
-}
-
-/// The theme style of the badge: behind is a warning, dirty a modification, ahead
-/// new work.
-fn badge_style(repo: &Repo) -> &'static str {
-    if repo.has_upstream && repo.behind > 0 {
-        "removed"
-    } else if repo.dirty > 0 {
-        "modified"
-    } else {
-        "added"
-    }
-}
-
 /// The icon this repository's folder carries, from `[[contributes.fileIcons]]`:
-/// behind first (a pull is waiting), then dirty, then ahead. A clean repository
-/// keeps the IDE's own folder icon.
-fn icon_of(repo: &Repo) -> Option<&'static str> {
+/// behind first (a pull is waiting), then dirty, then ahead, with the count in the
+/// icon's id — the icon replaces the folder's own, so the number sits at the name
+/// instead of in the tree's right-hand slot, where a badge would land. A clean
+/// repository keeps the IDE's own folder icon.
+fn icon_of(repo: &Repo) -> Option<String> {
     if repo.has_upstream && repo.behind > 0 {
-        Some("git-behind")
+        Some(counted_icon("behind", repo.behind))
     } else if repo.dirty > 0 {
-        Some("git-dirty")
+        Some(counted_icon("dirty", repo.dirty))
     } else if repo.has_upstream && repo.ahead > 0 {
-        Some("git-ahead")
+        Some(counted_icon("ahead", repo.ahead))
     } else {
         None
+    }
+}
+
+/// `git-behind-3`, or `git-behind-many` above nine: one icon per count up to nine
+/// keeps the number inside the badge-sized circle.
+fn counted_icon(state: &str, count: u32) -> String {
+    if count > 9 {
+        format!("git-{state}-many")
+    } else {
+        format!("git-{state}-{count}")
     }
 }
 
@@ -494,30 +470,22 @@ fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
     host::set_window_status_item_menu(ITEM, &item, &menu(scan, now))
 }
 
-/// Marks each repository's folder in the project tree: an icon that replaces the
-/// folder's own (so the state sits at the name rather than in the tree's wide
-/// right-hand slot) and a badge that carries the number there. A note would have
-/// been simpler, but the IDE draws a repository root's branch itself and a note
-/// loses to it.
+/// Marks each repository's folder in the project tree with a counted state icon.
+/// One channel only: the tree keeps a single annotation per path, so a badge and
+/// an icon written for the same folder replace each other. The icon carries the
+/// number instead, which also puts it at the name rather than in the wide
+/// right-hand slot a badge uses. A note would have been simpler still, but the IDE
+/// draws a repository root's branch itself and a note loses to it.
 fn decorate(repos: &[Repo], set: &str, badges: &str) {
     let _ = host::clear_file_decorations(set);
+    // Left over from the versions that put the counts in a badge.
     let _ = host::clear_file_decorations(badges);
     for repo in repos {
-        let tooltip = format!("{}\n{}", repo.root, repo.label());
-        if let Some(badge) = badge_of(repo) {
-            let item = FileDecoration {
-                badge: Some(badge),
-                style: badge_style(repo).to_owned(),
-                tooltip: Some(tooltip.clone()),
-            };
-            if let Err(e) = host::set_file_decoration(&repo.note_path, badges, &item) {
-                host::log(LogLevel::Warn, &format!("badge {}: {e}", repo.note_path));
-            }
-        }
         let Some(icon) = icon_of(repo) else {
             continue;
         };
-        if let Err(e) = host::set_file_icon(&repo.note_path, set, icon, Some(&tooltip)) {
+        let tooltip = format!("{}\n{}", repo.root, repo.label());
+        if let Err(e) = host::set_file_icon(&repo.note_path, set, &icon, Some(&tooltip)) {
             host::log(LogLevel::Warn, &format!("icon {}: {e}", repo.note_path));
         }
     }
@@ -823,20 +791,21 @@ mod tests {
     }
 
     #[test]
-    fn the_badge_shows_the_number_that_is_waiting() {
-        assert_eq!(badge_of(&repo("core", 0, 0, 0)), None);
-        assert_eq!(badge_of(&repo("core", 0, 1, 4)).as_deref(), Some("-1"));
-        assert_eq!(badge_of(&repo("core", 0, 0, 4)).as_deref(), Some("*4"));
-        assert_eq!(badge_of(&repo("core", 3, 0, 0)).as_deref(), Some("+3"));
-        assert_eq!(count_badge('-', 33), "-");
-    }
-
-    #[test]
-    fn the_icon_names_the_state_that_is_waiting() {
+    fn the_icon_carries_the_number_that_is_waiting() {
         assert_eq!(icon_of(&repo("core", 0, 0, 0)), None);
-        assert_eq!(icon_of(&repo("core", 0, 1, 4)), Some("git-behind"));
-        assert_eq!(icon_of(&repo("core", 0, 0, 4)), Some("git-dirty"));
-        assert_eq!(icon_of(&repo("core", 3, 0, 0)), Some("git-ahead"));
+        assert_eq!(
+            icon_of(&repo("core", 0, 1, 4)).as_deref(),
+            Some("git-behind-1")
+        );
+        assert_eq!(
+            icon_of(&repo("core", 0, 0, 4)).as_deref(),
+            Some("git-dirty-4")
+        );
+        assert_eq!(
+            icon_of(&repo("core", 3, 0, 0)).as_deref(),
+            Some("git-ahead-3")
+        );
+        assert_eq!(counted_icon("behind", 33), "git-behind-many");
         let local = Repo {
             has_upstream: false,
             ahead: 4,
@@ -844,7 +813,7 @@ mod tests {
             dirty: 2,
             ..repo("core", 0, 0, 0)
         };
-        assert_eq!(icon_of(&local), Some("git-dirty"));
+        assert_eq!(icon_of(&local).as_deref(), Some("git-dirty-2"));
     }
 
     #[test]
