@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.4.1"
+version = "0.4.2"
 description = "Every worktree in the workspace, with its branch and counts, right in the project tree: `dev â†“2 âœŽ4` after each submodule folder, plus one status bar item showing the repository of the file you are in - click it to fetch any of them. The IDE's own git widget only covers the project root; this covers the other two dozen."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.4.1 - the counts are inline in the project tree (dev â†“2 âœŽ4), the listing and README say what that is worth, and a screenshot is in the repository. Since 0.1.60 the IDE can write a repository root's branch into the same slot: Settings - Version Control - Git - 'Show the current branch beside repository roots in the Project view' off, and the note (which carries the branch) shows. 0.4.0 - back to the tree note after reading the IDE sources. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
+change-notes = "0.4.2 - the README examples use a neutral repository name. 0.4.1 - the counts are inline in the project tree (dev â†“2 âœŽ4), the listing and README say what that is worth, and a screenshot is in the repository. Since 0.1.60 the IDE can write a repository root's branch into the same slot: Settings - Version Control - Git - 'Show the current branch beside repository roots in the Project view' off, and the note (which carries the branch) shows. 0.4.0 - back to the tree note after reading the IDE sources. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"
