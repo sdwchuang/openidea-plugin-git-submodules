@@ -16,14 +16,14 @@
     {
       "id": "shida.git-submodules",
       "name": "Git Submodules",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "description": "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree.",
       "authors": [
         "shida"
       ],
       "publisher": "shida",
-      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.3.1/shida.git-submodules-0.3.1.oiplugin",
-      "digest": "27d47666275d26fb78778ae89ed5bfc17046079b9d3857b85080573efc3b7178",
+      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.3.2/shida.git-submodules-0.3.2.oiplugin",
+      "digest": "58c0809feeb52fee23e0513b9b8dfba97ad0926984977403cd20c87c1e5f7d17",
       "capabilities": [
         "project.read",
         "vcs.read",
@@ -40,7 +40,7 @@
         "dark": null
       },
       "homepage": "https://github.com/sdwchuang/openidea-plugin-git-submodules",
-      "notes": "0.3.1 - the project-tree note uses plain ASCII (dev +1 -2 *3); the tree drops the arrows and the pencil the status bar draws, which left every note showing only the branch. 0.3.0 - the tree and the status bar are written from one scan, a scan in flight shows its progress, the tooltip reports when the last scan ran, and a VCS change no longer scans more often than minIntervalSeconds. 0.2.4 - each window keeps its own status bar item and scan. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release.",
+      "notes": "0.3.2 - the project-tree note is a single ASCII token (dev+1-2*3): the tree drops the characters the status bar draws and keeps only the first whitespace-separated part, so every note arrived as just the branch. 0.3.1 - ASCII tree note. 0.3.0 - the tree and the status bar are written from one scan, a scan in flight shows its progress, the tooltip reports when the last scan ran, and a VCS change no longer scans more often than minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release.",
       "downloads": null,
       "featured": false,
       "suggest": []
