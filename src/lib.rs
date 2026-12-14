@@ -341,21 +341,23 @@ fn repo_of_path<'a>(repos: &'a [Repo], path: &str) -> Option<&'a Repo> {
         .max_by_key(|repo| repo.root.len())
 }
 
-/// `dev +1 -2 *3`, the line shown after the folder name: ahead, behind, dirty.
-/// Plain ASCII on purpose — the tree renders the note without the arrows the
-/// status bar draws, so `↑1 ↓2 ✎3` reaches the tree as just the branch name.
+/// `dev+1-2*3`, the line shown after the folder name: ahead, behind, dirty.
+/// One ASCII token on purpose. Two things the tree does to a note are visible in
+/// the screenshots: it drops the characters the status bar draws (`↑ ↓ ✎` arrive
+/// as nothing) and it keeps only the first whitespace-separated part, so
+/// `dev +1 -2 *3` still arrives as `dev`.
 fn tree_note(repo: &Repo) -> String {
     let mut out = repo.branch.clone();
     if repo.has_upstream {
         if repo.ahead > 0 {
-            out.push_str(&format!(" +{}", repo.ahead));
+            out.push_str(&format!("+{}", repo.ahead));
         }
         if repo.behind > 0 {
-            out.push_str(&format!(" -{}", repo.behind));
+            out.push_str(&format!("-{}", repo.behind));
         }
     }
     if repo.dirty > 0 {
-        out.push_str(&format!(" *{}", repo.dirty));
+        out.push_str(&format!("*{}", repo.dirty));
     }
     out
 }
@@ -770,10 +772,12 @@ mod tests {
     #[test]
     fn tree_notes_show_the_branch_and_counts() {
         assert_eq!(tree_note(&repo("core", 0, 0, 0)), "dev");
-        assert_eq!(tree_note(&repo("core", 1, 2, 3)), "dev +1 -2 *3");
+        assert_eq!(tree_note(&repo("core", 1, 2, 3)), "dev+1-2*3");
+        let note = tree_note(&repo("core", 1, 2, 3));
+        assert!(note.is_ascii(), "the tree drops what the status bar draws");
         assert!(
-            tree_note(&repo("core", 1, 2, 3)).is_ascii(),
-            "the tree drops characters the status bar draws"
+            !note.contains(char::is_whitespace),
+            "the tree keeps only the first whitespace-separated part"
         );
     }
 
