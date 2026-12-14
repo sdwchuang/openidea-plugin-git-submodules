@@ -16,14 +16,14 @@
     {
       "id": "shida.git-submodules",
       "name": "Git Submodules",
-      "version": "0.4.0",
-      "description": "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, inline in the project tree and in the status bar.",
+      "version": "0.4.1",
+      "description": "Every worktree in the workspace, with its branch and counts, right in the project tree: `dev â†“2 âœŽ4` after each submodule folder, plus one status bar item showing the repository of the file you are in - click it to fetch any of them. The IDE's own git widget only covers the project root; this covers the other two dozen.",
       "authors": [
         "shida"
       ],
       "publisher": "shida",
-      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.4.0/shida.git-submodules-0.4.0.oiplugin",
-      "digest": "57dba8b3d0d6f25730399303b520a0dd12a8d9d76cc851bf6e89b37a8e743b9b",
+      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.4.1/shida.git-submodules-0.4.1.oiplugin",
+      "digest": "dbe2446ba8776be8fc40d45136c3c379ae57155034ebd54716d4ce17417e7cba",
       "capabilities": [
         "project.read",
         "vcs.read",
@@ -40,7 +40,7 @@
         "dark": null
       },
       "homepage": "https://github.com/sdwchuang/openidea-plugin-git-submodules",
-      "notes": "0.4.0 - the counts are back inline in the project tree, in the same suffix slot the IDE uses for a repository root's branch. Since 0.1.60 the IDE's own vcs-root-sync provider writes that slot for every repository root of a project with several repositories, so the counts need Settings - Version Control - Git - 'Show the current branch beside repository roots in the Project view' turned off; the note carries the branch itself, so nothing is lost. The tool window from 0.3.8 is gone again. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release.",
+      "notes": "0.4.1 - the counts are inline in the project tree (dev â†“2 âœŽ4), the listing and README say what that is worth, and a screenshot is in the repository. Since 0.1.60 the IDE can write a repository root's branch into the same slot: Settings - Version Control - Git - 'Show the current branch beside repository roots in the Project view' off, and the note (which carries the branch) shows. 0.4.0 - back to the tree note after reading the IDE sources. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release.",
       "downloads": null,
       "featured": false,
       "suggest": []
