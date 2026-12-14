@@ -86,4 +86,7 @@ Requires Rust 1.96+ with the `wasm32-wasip2` target. Load the folder with
 
 ## License
 
-MIT.
+This plugin is MIT licensed. The WebAssembly component it ships is built with the
+vendored OpenIDEA plugin SDK (`sdk/openidea-plugin`), which is Apache-2.0 licensed;
+the package's `LICENSE` file carries that license text and the SDK's `NOTICE`, as
+section 4 of the Apache License requires for a distributed work.
