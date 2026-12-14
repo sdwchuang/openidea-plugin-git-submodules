@@ -16,14 +16,14 @@
     {
       "id": "shida.git-submodules",
       "name": "Git Submodules",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "description": "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree.",
       "authors": [
         "shida"
       ],
       "publisher": "shida",
-      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.2.0/shida.git-submodules-0.2.0.oiplugin",
-      "digest": "44196bd1bd42300c9fd2fe7f1594e6e5086f0c4f549c7d7a82b53ad0387877d9",
+      "download": "https://github.com/sdwchuang/openidea-plugin-git-submodules/releases/download/v0.3.0/shida.git-submodules-0.3.0.oiplugin",
+      "digest": "d89d21a6b88f95467c7ba4dec97404f70b7944609e16128be9f2e5fd9cfafc3c",
       "capabilities": [
         "project.read",
         "vcs.read",
@@ -40,7 +40,7 @@
         "dark": null
       },
       "homepage": "https://github.com/sdwchuang/openidea-plugin-git-submodules",
-      "notes": "0.2.0 - fetch a single repository from the menu, settings for concurrency and untracked files, silent in plain single-repository projects. 0.1.0 - first release.",
+      "notes": "0.3.0 - the project tree and the status bar are written from one scan, so they cannot disagree; a scan in flight shows its progress in the status bar; the tooltip and the menu report when the last scan ran, how long it took and how many worktrees git answered for; a VCS change no longer scans more often than minIntervalSeconds. 0.2.4 - each window keeps its own status bar item and scan. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release.",
       "downloads": null,
       "featured": false,
       "suggest": []
