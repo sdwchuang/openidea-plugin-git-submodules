@@ -10,11 +10,13 @@ each submodule — with its branch, ahead/behind and dirty counts.
   worktrees `git status` answered for, and one line per repository.
 - **Click the item**: the list of every repository, `Refresh now`, and
   `Fetch all`; picking a repository runs `git fetch --prune` on that one only.
-- **Project tree**: each repository folder carries a badge for the number waiting on
-  you — `-1` behind, `*4` dirty, `+3` ahead (a two-digit count collapses to its
-  mark), in the theme's colour for that state. Hover it for the branch, the root
-  and all three counts. The folder's own branch label is the IDE's, not this
-  plugin's: a note set here is replaced by it, which is why the counts are a badge.
+- **Project tree**: each repository folder carries a state icon in place of the
+  folder icon: red down = behind, amber = uncommitted changes, green up = ahead
+  (behind wins over dirty, dirty over ahead). A clean repository keeps its own
+  folder icon. Hover it for the branch, the root and all three counts. The
+  branch label beside the name is the IDE's own — a note set here is replaced by
+  it, and a badge lands in a wide right-hand slot, which is why the state is an
+  icon.
 - **Commands**: `Git Submodules: Refresh`, `Fetch All`, `Fetch One Repository`.
 
 ## Requirements
@@ -58,8 +60,9 @@ re-renders the last scan.
 - The dirty count excludes untracked files unless `includeUntracked` is on;
   scanning untracked directories is the slowest part of `git status` on a large
   checkout.
-- The status bar item and the tree badges are written from the same scan, in the
-  same call, so they always describe the same moment.
+- The status bar item and the tree icons are written from the same scan, in the
+  same call, so they always describe the same moment; the icons say which state,
+  the item and the menu say how many.
 - The scan is a background task and reports progress once per repository: in the
   status bar, in the tooltip and in the task list. With the default concurrency
   it takes a few seconds for two dozen repositories.

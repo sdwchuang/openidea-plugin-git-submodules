@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.3.3"
+version = "0.3.4"
 description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.3.3 - the project tree uses a badge instead of a note: the IDE's own branch annotation for a repository root always won over a note, while a badge shows. The badge carries the number waiting on you (-1 behind, *4 dirty, +3 ahead, two digits collapse to the mark) and its tooltip carries the branch and all three counts. 0.3.0 - one scan writes the tree and the status bar, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
+change-notes = "0.3.4 - the project tree marks a repository with a state icon instead of a badge: the icon sits at the folder name, while the badge sat in a wide right-hand slot that read as belonging to another row. Red down = behind, amber = uncommitted changes, green up = ahead; a clean repository keeps the folder icon, and the tooltip carries the branch and all three counts. 0.3.0 - one scan writes the tree and the status bar, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"
@@ -37,3 +37,19 @@ category = "Git Submodules"
 id = "fetch-one"
 title = "Git Submodules: Fetch One Repository"
 category = "Git Submodules"
+
+# Declared so `set_file_icon` can mark a repository's folder in the project tree.
+[[contributes.fileIcons]]
+id = "git-behind"
+icon = "icons/behind.svg"
+iconDark = "icons/behind.svg"
+
+[[contributes.fileIcons]]
+id = "git-ahead"
+icon = "icons/ahead.svg"
+iconDark = "icons/ahead.svg"
+
+[[contributes.fileIcons]]
+id = "git-dirty"
+icon = "icons/dirty.svg"
+iconDark = "icons/dirty.svg"
