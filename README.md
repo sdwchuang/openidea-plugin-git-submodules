@@ -4,10 +4,13 @@ Shows every Git worktree of an open workspace — the super-project itself and
 each submodule — with its branch, ahead/behind and dirty counts.
 
 - **Status bar**: one item. Shows the repository holding the focused file, or the
-  workspace summary when focus is elsewhere.
-- **Click the item**: the list of every repository; picking one runs
-  `git fetch --prune` on that repository only.
-- **Project tree**: each repository folder carries a note such as `dev ↓6 ✎2`.
+  workspace summary when focus is elsewhere. While a scan runs it shows that scan
+  instead (`⟳ 12/28`), so the plugin's real behaviour is visible.
+- **Hover the item**: when the last scan ran, how long it took, how many
+  worktrees `git status` answered for, and one line per repository.
+- **Click the item**: the list of every repository, `Refresh now`, and
+  `Fetch all`; picking a repository runs `git fetch --prune` on that one only.
+- **Project tree**: each repository folder carries a note such as `dev↓6✎2`.
 - **Commands**: `Git Submodules: Refresh`, `Fetch All`, `Fetch One Repository`.
 
 ## Requirements
@@ -36,17 +39,26 @@ approved instead of running.
 |---|---|---|
 | `parallel` | 4 | Concurrent `git status` processes (1 = fully serial) |
 | `includeUntracked` | false | Include untracked files in the dirty count |
+| `minIntervalSeconds` | 60 | A VCS change waits for this long after the last scan |
 
-Refresh cadence is fixed by the manifest: every 10 minutes, on any VCS change,
-and on demand. Moving the focus between files never runs git.
+The schedule is fixed by the manifest: every 10 minutes. A VCS change also asks
+for a scan, but never more often than `minIntervalSeconds` — a workspace of two
+dozen submodules reports changes faster than a scan finishes, and without the
+floor the plugin would scan almost continuously. A change that arrives inside
+the floor is remembered and runs on the next event or on the schedule. `Refresh`
+always scans, and moving the focus between files never runs git: it only
+re-renders the last scan.
 
 ## Notes and limits
 
 - The dirty count excludes untracked files unless `includeUntracked` is on;
   scanning untracked directories is the slowest part of `git status` on a large
   checkout.
-- The scan is a background task and reports progress once per repository. With
-  the default concurrency it takes a few seconds for two dozen repositories.
+- The status bar item and the tree notes are written from the same scan, in the
+  same call, so they always describe the same moment.
+- The scan is a background task and reports progress once per repository: in the
+  status bar, in the tooltip and in the task list. With the default concurrency
+  it takes a few seconds for two dozen repositories.
 - A single-repository project shows that repository on its own (the IDE's own
   branch widget may sit beside it); a workspace shows the repository count and
   one line per repository.

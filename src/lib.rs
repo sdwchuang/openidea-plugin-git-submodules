@@ -9,10 +9,14 @@
 //! in when the `process:git` capability is granted; without it the plugin still
 //! shows branches and ahead counts.
 //!
-//! Plain single-repository projects are left to the IDE's own branch widget:
-//! the plugin only speaks when the workspace holds more than one repository.
+//! One scan feeds both places: the status bar item and the note after each
+//! folder are written together, so they cannot drift apart, and a scan in
+//! flight shows its progress in the status bar instead of only in the task list.
+//! A VCS change asks for a rescan, but never more often than the configured
+//! floor, so a busy workspace does not keep the plugin scanning.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use openidea_plugin::host::{self, storage};
 use openidea_plugin::{
@@ -21,20 +25,40 @@ use openidea_plugin::{
 };
 
 const ITEM: &str = "repos";
-/// Status bar menus hold at most 64 entries.
-const MENU_LIMIT: usize = 62;
+/// Status bar menus hold at most 64 entries; the header, the two commands and
+/// the separators take the rest.
+const MENU_LIMIT: usize = 55;
 /// Settings keys (see `settings.schema.json`).
 const SETTING_PARALLEL: &str = "parallel";
 const SETTING_UNTRACKED: &str = "includeUntracked";
+const SETTING_MIN_INTERVAL: &str = "minIntervalSeconds";
 const DEFAULT_PARALLEL: u32 = 4;
+const DEFAULT_MIN_INTERVAL: u32 = 60;
+/// The schedule declared in `plugin.toml`, shown in the tooltip.
+const SCHEDULE_SECONDS: u64 = 600;
 
 #[derive(Default)]
 pub struct GitSubmodules {
     /// The last scan of each open project, keyed by project root. Two windows
     /// keep their own repositories instead of overwriting each other.
-    scans: HashMap<String, Vec<Repo>>,
+    scans: HashMap<String, Scan>,
+    /// Projects whose rescan a VCS change asked for while the floor held it
+    /// back; the next event, or the schedule, runs it.
+    pending: HashSet<String>,
     /// Whether the global status item that earlier versions set was removed.
     legacy_item_cleared: bool,
+}
+
+/// One project's last scan, with what the UI needs to describe it.
+#[derive(Clone, Debug, Default)]
+struct Scan {
+    repos: Vec<Repo>,
+    /// When the scan finished (unix millis) and how long it took.
+    finished_ms: u64,
+    duration_ms: u64,
+    /// How many of the project's worktrees `git status` answered for.
+    status_ran: usize,
+    worktrees: usize,
 }
 
 /// One repository of the project: the super-project itself or a submodule.
@@ -130,6 +154,54 @@ fn bool_setting(key: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// `just now`, `12s ago`, `3m ago`, `1h 5m ago`.
+fn ago_text(now: u64, then: u64) -> String {
+    let seconds = now.saturating_sub(then) / 1000;
+    match seconds {
+        0..=2 => "just now".to_owned(),
+        3..=59 => format!("{seconds}s ago"),
+        60..=3599 => format!("{}m ago", seconds / 60),
+        _ => format!("{}h {}m ago", seconds / 3600, (seconds % 3600) / 60),
+    }
+}
+
+/// `0.4s`, `9s`, `1m 12s`.
+fn took_text(ms: u64) -> String {
+    match ms {
+        0..=999 => format!("{:.1}s", ms as f64 / 1000.0),
+        1_000..=59_999 => format!("{}s", ms / 1000),
+        _ => format!("{}m {}s", ms / 60_000, (ms % 60_000) / 1000),
+    }
+}
+
+/// Whether a project may be scanned at `now`: no scan yet, or the last one is
+/// older than the floor. `git status` is the expensive part, and a workspace
+/// emits VCS changes far faster than a scan finishes.
+fn due(last: Option<&Scan>, now: u64, floor_ms: u64) -> bool {
+    match last {
+        Some(scan) => now.saturating_sub(scan.finished_ms) >= floor_ms,
+        None => true,
+    }
+}
+
+/// Shows the scan in flight in the status bar, so the plugin's real behaviour is
+/// visible without opening the task list.
+fn show_scanning(done: usize, total: usize) {
+    let item = StatusItem {
+        text: format!("⟳ {done}/{total}"),
+        tooltip: Some(format!("Scanning Git repositories: {done} of {total}")),
+        command: None,
+    };
+    let _ = host::set_window_status_item(ITEM, &item);
+}
+
 /// `(ahead, behind, dirty)` from `git status --porcelain=v2 --branch`.
 fn parse_status(out: &str) -> (u32, u32, u32) {
     let mut ahead = 0;
@@ -159,10 +231,15 @@ fn parse_status(out: &str) -> (u32, u32, u32) {
 /// commands, which is why the default is modest and a setting can serialise it.
 /// Repositories whose git cannot run (no `process:git` grant, not a repository)
 /// are absent from the map.
-fn git_states(project: &Project, roots: &[String]) -> HashMap<String, (u32, u32, u32)> {
+fn git_states(
+    project: &Project,
+    roots: &[String],
+    mut on_batch: impl FnMut(usize),
+) -> HashMap<String, (u32, u32, u32)> {
     let parallel = u32_setting(SETTING_PARALLEL, DEFAULT_PARALLEL, 1, 8) as usize;
     let untracked = bool_setting(SETTING_UNTRACKED, false);
     let mut states = HashMap::new();
+    let mut done = 0usize;
     for batch in roots.chunks(parallel.min(roots.len().max(1))) {
         let mut running = Vec::new();
         for root in batch {
@@ -200,6 +277,8 @@ fn git_states(project: &Project, roots: &[String]) -> HashMap<String, (u32, u32,
                 states.insert(root, parse_status(&out));
             }
         }
+        done += batch.len();
+        on_batch(done.min(roots.len()));
     }
     states
 }
@@ -262,71 +341,116 @@ fn repo_of_path<'a>(repos: &'a [Repo], path: &str) -> Option<&'a Repo> {
         .max_by_key(|repo| repo.root.len())
 }
 
-/// `dev ↓2 ✎3`, the line shown after the folder name in the project tree.
+/// `dev↑1↓2✎3`, the line shown after the folder name. The tree gives the note a
+/// narrow slot, so the counts sit next to the branch instead of behind spaces.
 fn tree_note(repo: &Repo) -> String {
     let mut out = repo.branch.clone();
     if repo.has_upstream {
         if repo.ahead > 0 {
-            out.push_str(&format!(" ↑{}", repo.ahead));
+            out.push_str(&format!("↑{}", repo.ahead));
         }
         if repo.behind > 0 {
-            out.push_str(&format!(" ↓{}", repo.behind));
+            out.push_str(&format!("↓{}", repo.behind));
         }
     }
     if repo.dirty > 0 {
-        out.push_str(&format!(" ✎{}", repo.dirty));
+        out.push_str(&format!("✎{}", repo.dirty));
     }
     out
 }
 
-fn tooltip(repos: &[Repo]) -> String {
-    let mut lines = vec![summary(repos), String::new()];
-    lines.extend(repos.iter().map(Repo::label));
-    lines.push(String::new());
-    lines.push("Click to fetch a repository".to_owned());
+/// How much of the project `git status` could answer for: the difference between
+/// a full picture and a branch-only one is the `process:git` grant.
+fn coverage(scan: &Scan) -> String {
+    if scan.status_ran >= scan.worktrees {
+        format!("git status for all {} worktrees", scan.worktrees)
+    } else {
+        format!(
+            "git status for {} of {} worktrees (no process:git?)",
+            scan.status_ran, scan.worktrees
+        )
+    }
+}
+
+/// The scheduled interval as the tooltip writes it, kept from `plugin.toml`.
+fn schedule_text() -> String {
+    format!("{}m", SCHEDULE_SECONDS / 60)
+}
+
+fn tooltip(scan: &Scan, now: u64) -> String {
+    let mut lines = vec![
+        summary(&scan.repos),
+        format!(
+            "scanned {} in {} · {}",
+            ago_text(now, scan.finished_ms),
+            took_text(scan.duration_ms),
+            coverage(scan)
+        ),
+        format!(
+            "scan every {} · click a repository to fetch it",
+            schedule_text()
+        ),
+        String::new(),
+    ];
+    lines.extend(scan.repos.iter().map(Repo::label));
     lines.join("\n")
 }
 
-fn menu(repos: &[Repo]) -> Vec<StatusMenuEntry> {
-    let mut entries = vec![StatusMenuEntry::Header(format!(
-        "{} repositories",
-        repos.len()
-    ))];
-    for repo in repos.iter().take(MENU_LIMIT) {
+fn menu(scan: &Scan, now: u64) -> Vec<StatusMenuEntry> {
+    let mut entries = vec![
+        StatusMenuEntry::Header(format!(
+            "{} repositories · scanned {}",
+            scan.repos.len(),
+            ago_text(now, scan.finished_ms)
+        )),
+        StatusMenuEntry::action("Refresh now", "refresh"),
+        StatusMenuEntry::Separator,
+    ];
+    for repo in scan.repos.iter().take(MENU_LIMIT) {
         entries.push(
             StatusMenuEntry::action(repo.label(), "fetch-one")
                 .with_description(repo.root.clone())
                 .with_argument(repo.root.clone()),
         );
     }
+    entries.push(StatusMenuEntry::Separator);
+    entries.push(StatusMenuEntry::action(
+        "Fetch all repositories",
+        "fetch-all",
+    ));
     entries
 }
 
 /// Puts the focused repository (or the list summary) in the status bar, with
-/// the repository list behind a click. A single-repository project shows that
-/// repository; a workspace shows how many it holds.
-fn render(project: &Project, repos: &[Repo]) -> Result<(), Error> {
-    if repos.is_empty() {
+/// the repository list behind a click, and writes the tree notes from the same
+/// scan. A single-repository project shows that repository; a workspace shows
+/// how many it holds.
+fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
+    let root = project.root().unwrap_or_default();
+    let set = tree_set(&root);
+    if scan.repos.is_empty() {
+        let _ = host::clear_file_decorations(&set);
         let _ = host::remove_window_status_item(ITEM);
         return Ok(());
     }
-    let focused = project
-        .root()
-        .ok()
-        .and_then(|root| storage::get(&focus_key(&root)).ok().flatten());
+    let focused = storage::get(&focus_key(&root)).ok().flatten();
+    let now = now_ms();
     let text = focused
         .as_deref()
-        .and_then(|path| repo_of_path(repos, path))
-        .or_else(|| repos.first().filter(|_| repos.len() == 1))
+        .and_then(|path| repo_of_path(&scan.repos, path))
+        .or_else(|| scan.repos.first().filter(|_| scan.repos.len() == 1))
         .map(Repo::label)
-        .unwrap_or_else(|| summary(repos));
+        .unwrap_or_else(|| summary(&scan.repos));
     let item = StatusItem {
         text,
-        tooltip: Some(tooltip(repos)),
+        tooltip: Some(tooltip(scan, now)),
         command: None,
     };
+    // One writer for both surfaces: the tree notes are rewritten on every render,
+    // so a focus change or a re-render cannot leave the tree a scan behind.
+    decorate(&scan.repos, &set);
     // A window-level item: a second window showing another project keeps its own.
-    host::set_window_status_item_menu(ITEM, &item, &menu(repos))
+    host::set_window_status_item_menu(ITEM, &item, &menu(scan, now))
 }
 
 /// Writes the status of every repository after its folder in the project tree.
@@ -403,7 +527,7 @@ fn fetch_one(project: &Project, repo: &Repo) -> Result<(), Error> {
 
 impl GitSubmodules {
     /// The cached scan of `project`, when it has one.
-    fn cached(&self, project: &Project) -> Option<&Vec<Repo>> {
+    fn cached(&self, project: &Project) -> Option<&Scan> {
         project
             .root()
             .ok()
@@ -418,6 +542,17 @@ impl GitSubmodules {
         Ok(())
     }
 
+    /// Whether the rescan floor allows a scan of `key` now.
+    fn scans_due(&self, key: &str, now: u64) -> bool {
+        let floor_ms = u64::from(u32_setting(
+            SETTING_MIN_INTERVAL,
+            DEFAULT_MIN_INTERVAL,
+            0,
+            3_600,
+        )) * 1000;
+        due(self.scans.get(key), now, floor_ms)
+    }
+
     /// Removes the global status item that earlier versions set for every window.
     fn clear_legacy_item(&mut self) {
         if !self.legacy_item_cleared {
@@ -429,22 +564,27 @@ impl GitSubmodules {
     /// Rescans every worktree of the project. `git status` runs once per
     /// repository, past the ordinary call budget, so the scan is a task.
     fn refresh(&mut self, project: &Project) -> Result<(), Error> {
+        let started = now_ms();
         let task = host::begin_task("Scanning Git repositories", false);
         let project_root = project.root()?;
         let mut roots = project.vcs_roots()?;
         roots.sort();
         roots.dedup();
-        let total = roots.len() as u32;
-        task.report(0, Some(total), None);
+        let total = roots.len();
+        task.report(0, Some(total as u32), None);
+        show_scanning(0, total);
         // The git calls dominate the scan and run in batches; the per-repository
         // details come from the host afterwards.
-        let states = git_states(project, &roots);
+        let states = git_states(project, &roots, |done| {
+            task.report(done as u32, Some(total as u32), None);
+            show_scanning(done, total);
+        });
         let mut repos = Vec::new();
         for (index, root) in roots.iter().enumerate() {
             if task.is_cancelled() {
                 return Err(Error::Cancelled);
             }
-            task.report(index as u32, Some(total), None);
+            task.report(index as u32, Some(total as u32), None);
             // `vcs_roots` also returns a worktree that encloses the open project
             // (a workspace opened below its super-project). That root is outside
             // the project, where `vcs_repository_at` refuses to look, so ask for
@@ -460,20 +600,24 @@ impl GitSubmodules {
                 repos.push(repo);
             }
         }
-        task.report(total, Some(total), None);
+        task.report(total as u32, Some(total as u32), None);
         // Several enclosing roots can resolve to the same repository.
         repos.sort_by(|a, b| a.root.cmp(&b.root));
         repos.dedup_by(|a, b| a.root == b.root);
         repos.sort_by(|a, b| a.name.cmp(&b.name));
-        let set = tree_set(&project_root);
-        if repos.is_empty() {
-            let _ = host::clear_file_decorations(&set);
-        } else {
-            decorate(&repos, &set);
-        }
-        self.scans.insert(project_key(&project_root), repos.clone());
+        let finished = now_ms();
+        let scan = Scan {
+            repos,
+            finished_ms: finished,
+            duration_ms: finished.saturating_sub(started),
+            status_ran: states.len(),
+            worktrees: total,
+        };
+        let key = project_key(&project_root);
+        self.scans.insert(key.clone(), scan.clone());
+        self.pending.remove(&key);
         drop(task);
-        render(project, &repos)
+        render(project, &scan)
     }
 }
 
@@ -493,7 +637,10 @@ impl Plugin for GitSubmodules {
             }
             "fetch-all" => {
                 self.ensure_scanned(&project)?;
-                let repos = self.cached(&project).cloned().unwrap_or_default();
+                let repos = self
+                    .cached(&project)
+                    .map(|scan| scan.repos.clone())
+                    .unwrap_or_default();
                 let message = fetch_all(&project, &repos)?;
                 self.refresh(&project)?;
                 Ok(message)
@@ -501,7 +648,10 @@ impl Plugin for GitSubmodules {
             "fetch-one" => {
                 let root = arg.ok_or("fetch-one needs a repository path")?;
                 self.ensure_scanned(&project)?;
-                let repos = self.cached(&project).cloned().unwrap_or_default();
+                let repos = self
+                    .cached(&project)
+                    .map(|scan| scan.repos.clone())
+                    .unwrap_or_default();
                 let repo = repos
                     .iter()
                     .find(|repo| same_path(&repo.root, root))
@@ -521,23 +671,44 @@ impl Plugin for GitSubmodules {
         };
         self.clear_legacy_item();
         let root = project.root().unwrap_or_default();
+        let key = project_key(&root);
         let mut rescan = self.cached(&project).is_none();
+        let mut scheduled = false;
         for event in events {
             match event {
                 Event::EditorFocused(Some(path)) => {
                     let _ = storage::set(&focus_key(&root), path);
                 }
-                Event::Scheduled | Event::VcsChanged(_) => rescan = true,
+                Event::Scheduled => {
+                    rescan = true;
+                    scheduled = true;
+                }
+                Event::VcsChanged(_) => rescan = true,
                 _ => {}
             }
         }
+        // A busy workspace emits VCS changes far faster than a scan finishes, so
+        // a change only scans when the floor allows it; otherwise the request is
+        // remembered and the next event or the schedule picks it up. The schedule
+        // and the commands always scan.
+        if rescan && !scheduled {
+            if self.scans_due(&key, now_ms()) {
+                self.pending.remove(&key);
+            } else {
+                self.pending.insert(key.clone());
+                rescan = false;
+            }
+        } else if !rescan && self.pending.contains(&key) && self.scans_due(&key, now_ms()) {
+            self.pending.remove(&key);
+            rescan = true;
+        }
         // A focus change only re-renders this project's last scan; git runs on
-        // schedule, on a VCS change and on the first event after activation.
+        // schedule, on a VCS change, and on the first event after activation.
         let result = if rescan {
             self.refresh(&project)
         } else {
             match self.cached(&project) {
-                Some(repos) => render(&project, repos),
+                Some(scan) => render(&project, scan),
                 None => Ok(()),
             }
         };
@@ -598,7 +769,39 @@ mod tests {
     #[test]
     fn tree_notes_show_the_branch_and_counts() {
         assert_eq!(tree_note(&repo("core", 0, 0, 0)), "dev");
-        assert_eq!(tree_note(&repo("core", 1, 2, 3)), "dev ↑1 ↓2 ✎3");
+        assert_eq!(tree_note(&repo("core", 1, 2, 3)), "dev↑1↓2✎3");
+    }
+
+    #[test]
+    fn ago_text_reads_like_the_ui() {
+        let now = 1_000_000_000_000;
+        assert_eq!(ago_text(now, now), "just now");
+        assert_eq!(ago_text(now, now - 12_000), "12s ago");
+        assert_eq!(ago_text(now, now - 180_000), "3m ago");
+        assert_eq!(ago_text(now, now - 3_900_000), "1h 5m ago");
+    }
+
+    #[test]
+    fn took_text_keeps_a_scan_short() {
+        assert_eq!(took_text(420), "0.4s");
+        assert_eq!(took_text(9_400), "9s");
+        assert_eq!(took_text(72_000), "1m 12s");
+    }
+
+    #[test]
+    fn the_floor_holds_a_rescan_back() {
+        let now = 1_000_000_000_000;
+        assert!(due(None, now, 60_000));
+        let scan = Scan {
+            finished_ms: now - 30_000,
+            ..Scan::default()
+        };
+        assert!(!due(Some(&scan), now, 60_000));
+        let scan = Scan {
+            finished_ms: now - 61_000,
+            ..Scan::default()
+        };
+        assert!(due(Some(&scan), now, 60_000));
     }
 
     #[test]
@@ -718,5 +921,36 @@ mod tests {
             host.status_items()["repos"].text.contains("2 repos"),
             "the first project keeps its own scan"
         );
+    }
+
+    /// A workspace emits VCS changes faster than a scan finishes, so a change
+    /// within the floor is remembered and the next one runs it — the plugin must
+    /// not scan on every change.
+    #[test]
+    fn a_vcs_change_within_the_floor_waits() {
+        let host = MockHost::install();
+        host.set_project_root(Some("/workspace"));
+        host.set_vcs_repositories(vec![repository("/workspace", "", "dev")]);
+
+        let mut plugin = GitSubmodules::default();
+        plugin.handle_events(&[Event::Scheduled], &host.invocation());
+        let first = plugin.scans["/workspace"].finished_ms;
+
+        plugin.handle_events(
+            &[Event::VcsChanged("/workspace".into())],
+            &host.invocation(),
+        );
+        assert!(
+            plugin.pending.contains("/workspace"),
+            "the change is remembered"
+        );
+        assert_eq!(
+            plugin.scans["/workspace"].finished_ms, first,
+            "the floor keeps the second scan from running"
+        );
+
+        // The schedule always scans, floor or not.
+        plugin.handle_events(&[Event::Scheduled], &host.invocation());
+        assert!(plugin.pending.is_empty(), "the scheduled scan clears it");
     }
 }

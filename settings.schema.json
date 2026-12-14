@@ -15,6 +15,14 @@
       "title": "Count untracked files",
       "description": "Off by default: scanning untracked directories is the slowest part of git status on large checkouts, so the dirty count then covers tracked changes only.",
       "default": false
+    },
+    "minIntervalSeconds": {
+      "type": "integer",
+      "title": "Seconds between scans caused by a VCS change",
+      "description": "A busy workspace reports VCS changes faster than a scan finishes. A change only starts a scan when the last one is at least this old; otherwise it waits for the next event or the 10-minute schedule. The Refresh command always scans.",
+      "default": 60,
+      "minimum": 0,
+      "maximum": 3600
     }
   }
 }

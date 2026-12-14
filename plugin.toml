@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.2.4"
+version = "0.3.0"
 description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.2.4 - each window keeps its own status bar item and scan, so two projects no longer overwrite each other. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
+change-notes = "0.3.0 - the project tree and the status bar are written from one scan, so they cannot disagree; a scan in flight shows its progress in the status bar; the tooltip and the menu report when the last scan ran, how long it took and how many worktrees git answered for; a VCS change no longer scans more often than minIntervalSeconds. 0.2.4 - each window keeps its own status bar item and scan. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"
