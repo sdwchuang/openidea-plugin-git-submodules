@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.3.8"
-description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in a status bar item and in a tool window."
+version = "0.4.0"
+description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, inline in the project tree and in the status bar."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.3.8 - the repositories move into a tool window of their own: a table with Repository, Branch, Behind, Ahead and Changed, a Refresh and a Fetch all button, and a status line with the last scan. The project tree is no longer annotated at all - the IDE draws a repository root's branch itself, keeps one annotation per path, and the only way to keep a number at the name was to replace the folder icon. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
+change-notes = "0.4.0 - the counts are back inline in the project tree, in the same suffix slot the IDE uses for a repository root's branch. Since 0.1.60 the IDE's own vcs-root-sync provider writes that slot for every repository root of a project with several repositories, so the counts need Settings - Version Control - Git - 'Show the current branch beside repository roots in the Project view' turned off; the note carries the branch itself, so nothing is lost. The tool window from 0.3.8 is gone again. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"
@@ -37,7 +37,3 @@ category = "Git Submodules"
 id = "fetch-one"
 title = "Git Submodules: Fetch One Repository"
 category = "Git Submodules"
-
-[[contributes.views]]
-id = "submodules"
-title = "Git Submodules"
