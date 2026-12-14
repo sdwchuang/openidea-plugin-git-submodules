@@ -1,6 +1,6 @@
 //! Git Submodules for OpenIDEA: every Git worktree of an open workspace — the
-//! super-project's own repository and each submodule — in one status bar item
-//! and as a note after each folder in the project tree.
+//! super-project's own repository and each submodule — in one status bar item and
+//! in a tool window of its own (`[[contributes.views]]`).
 //!
 //! The IDE exposes one project per window, but `vcs::roots` lists every mapped
 //! worktree inside it and `vcs::repository_at` answers the innermost one for a
@@ -9,16 +9,19 @@
 //! in when the `process:git` capability is granted; without it the plugin still
 //! shows branches and ahead counts.
 //!
-//! One scan feeds both places: the status bar item and the note after each
-//! folder are written together, so they cannot drift apart, and a scan in
-//! flight shows its progress in the status bar instead of only in the task list.
-//! A VCS change asks for a rescan, but never more often than the configured
-//! floor, so a busy workspace does not keep the plugin scanning.
+//! The project tree is deliberately left alone. The IDE draws a repository root's
+//! branch itself and keeps one annotation per path, so a note loses to it, a badge
+//! lands in the wide right-hand slot, and an icon has to replace the folder's own.
+//! The view gives all three counts as columns instead, and one scan feeds it, the
+//! status bar item and the menu. A VCS change asks for a rescan, but never more
+//! often than the configured floor, so a busy workspace does not keep the plugin
+//! scanning.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openidea_plugin::host::{self, storage};
+use openidea_plugin::views::{Body, Button, Table, View, ViewEvent, Viewport, Views};
 use openidea_plugin::{
     Error, Event, Invocation, LogLevel, NotificationLevel, Plugin, Project, StatusItem,
     StatusMenuEntry, register_plugin,
@@ -131,12 +134,6 @@ fn tree_set(root: &str) -> String {
 /// The remembered focused path is per project too.
 fn focus_key(root: &str) -> String {
     format!("focused-path:{}", tree_set(root))
-}
-
-/// The badge rides in its own set: an icon and a badge are separate calls, and a
-/// separate set keeps either from replacing the other when the tree merges them.
-fn badge_set(root: &str) -> String {
-    format!("{}-badge", tree_set(root))
 }
 
 /// Whether `path` is `root` itself or below it.
@@ -347,33 +344,6 @@ fn repo_of_path<'a>(repos: &'a [Repo], path: &str) -> Option<&'a Repo> {
         .max_by_key(|repo| repo.root.len())
 }
 
-/// The icon this repository's folder carries, from `[[contributes.fileIcons]]`:
-/// behind first (a pull is waiting), then dirty, then ahead, with the count in the
-/// icon's id — the icon replaces the folder's own, so the number sits at the name
-/// instead of in the tree's right-hand slot, where a badge would land. A clean
-/// repository keeps the IDE's own folder icon.
-fn icon_of(repo: &Repo) -> Option<String> {
-    if repo.has_upstream && repo.behind > 0 {
-        Some(counted_icon("behind", repo.behind))
-    } else if repo.dirty > 0 {
-        Some(counted_icon("dirty", repo.dirty))
-    } else if repo.has_upstream && repo.ahead > 0 {
-        Some(counted_icon("ahead", repo.ahead))
-    } else {
-        None
-    }
-}
-
-/// `git-behind-3`, or `git-behind-many` above nine: one icon per count up to nine
-/// keeps the number inside the badge-sized circle.
-fn counted_icon(state: &str, count: u32) -> String {
-    if count > 9 {
-        format!("git-{state}-many")
-    } else {
-        format!("git-{state}-{count}")
-    }
-}
-
 /// How much of the project `git status` could answer for: the difference between
 /// a full picture and a branch-only one is the `process:git` grant.
 fn coverage(scan: &Scan) -> String {
@@ -436,17 +406,15 @@ fn menu(scan: &Scan, now: u64) -> Vec<StatusMenuEntry> {
     entries
 }
 
-/// Puts the focused repository (or the list summary) in the status bar, with
-/// the repository list behind a click, and writes the tree notes from the same
-/// scan. A single-repository project shows that repository; a workspace shows
-/// how many it holds.
+/// Puts the focused repository (or the list summary) in the status bar, with the
+/// repository list behind a click. The project tree is left alone: the IDE draws a
+/// repository root's branch itself, and every plugin annotation for such a folder
+/// either loses to that or has to replace the folder's icon. A single-repository
+/// project shows that repository; a workspace shows how many it holds.
 fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
     let root = project.root().unwrap_or_default();
-    let set = tree_set(&root);
-    let badges = badge_set(&root);
+    forget_tree_notes(&root);
     if scan.repos.is_empty() {
-        let _ = host::clear_file_decorations(&set);
-        let _ = host::clear_file_decorations(&badges);
         let _ = host::remove_window_status_item(ITEM);
         return Ok(());
     }
@@ -463,31 +431,39 @@ fn render(project: &Project, scan: &Scan) -> Result<(), Error> {
         tooltip: Some(tooltip(scan, now)),
         command: None,
     };
-    // One writer for both surfaces: the tree is rewritten on every render, so a
-    // focus change or a re-render cannot leave it a scan behind.
-    decorate(&scan.repos, &set, &badges);
     // A window-level item: a second window showing another project keeps its own.
     host::set_window_status_item_menu(ITEM, &item, &menu(scan, now))
 }
 
-/// Marks each repository's folder in the project tree with a counted state icon.
-/// One channel only: the tree keeps a single annotation per path, so a badge and
-/// an icon written for the same folder replace each other. The icon carries the
-/// number instead, which also puts it at the name rather than in the wide
-/// right-hand slot a badge uses. A note would have been simpler still, but the IDE
-/// draws a repository root's branch itself and a note loses to it.
-fn decorate(repos: &[Repo], set: &str, badges: &str) {
-    let _ = host::clear_file_decorations(set);
-    // Left over from the versions that put the counts in a badge.
-    let _ = host::clear_file_decorations(badges);
-    for repo in repos {
-        let Some(icon) = icon_of(repo) else {
-            continue;
-        };
-        let tooltip = format!("{}\n{}", repo.root, repo.label());
-        if let Err(e) = host::set_file_icon(&repo.note_path, set, &icon, Some(&tooltip)) {
-            host::log(LogLevel::Warn, &format!("icon {}: {e}", repo.note_path));
-        }
+/// Removes the tree annotations that versions up to 0.3.7 wrote, so the folder
+/// icons and names come back exactly as the IDE draws them.
+fn forget_tree_notes(root: &str) {
+    let _ = host::clear_file_decorations(&tree_set(root));
+    let _ = host::clear_file_decorations(&format!("{}-badge", tree_set(root)));
+}
+
+/// The repository rows of the view, one per repository: name, branch and the three
+/// counts, as columns so they line up.
+fn view_rows(repos: &[Repo]) -> Vec<Vec<String>> {
+    repos
+        .iter()
+        .map(|repo| {
+            vec![
+                repo.name.clone(),
+                repo.branch.clone(),
+                count_cell(repo.behind),
+                count_cell(repo.ahead),
+                count_cell(repo.dirty),
+            ]
+        })
+        .collect()
+}
+
+fn count_cell(count: u32) -> String {
+    if count == 0 {
+        String::new()
+    } else {
+        count.to_string()
     }
 }
 
@@ -744,7 +720,107 @@ impl Plugin for GitSubmodules {
     }
 }
 
-register_plugin!(GitSubmodules);
+/// The view declared under `[[contributes.views]]`: the repository list with its
+/// counts, as a tool window of its own. The IDE renders it, so the rows line up
+/// and the project tree is left untouched.
+const VIEW: &str = "submodules";
+
+impl Views for GitSubmodules {
+    fn render(
+        &mut self,
+        view: &str,
+        _viewport: Option<Viewport>,
+        ctx: &Invocation,
+    ) -> Result<View, Error> {
+        if view != VIEW {
+            return Err(Error::NotFound(view.to_owned()));
+        }
+        let project = ctx.project().ok_or("no project is open")?;
+        self.clear_legacy_item();
+        self.ensure_scanned(&project)?;
+        let scan = self.cached(&project).cloned().unwrap_or_default();
+        let toolbar = vec![
+            Button::new("refresh", "Refresh").icon("refresh"),
+            Button::new("fetch-all", "Fetch all").icon("run"),
+        ];
+        if scan.repos.is_empty() {
+            let mut view = View::message("This project has no Git repository.");
+            view.toolbar = toolbar;
+            return Ok(view.status("nothing to show"));
+        }
+        let table = Table {
+            columns: vec![
+                "Repository".to_owned(),
+                "Branch".to_owned(),
+                "Behind".to_owned(),
+                "Ahead".to_owned(),
+                "Changed".to_owned(),
+            ],
+            total_rows: scan.repos.len() as u32,
+            rows: view_rows(&scan.repos),
+            editable: false,
+            ..Table::default()
+        };
+        let mut view = View::new(Body::Table(table));
+        view.toolbar = toolbar;
+        let now = now_ms();
+        Ok(view.status(&format!(
+            "{} repositories · scanned {} in {} · {}",
+            scan.repos.len(),
+            ago_text(now, scan.finished_ms),
+            took_text(scan.duration_ms),
+            coverage(&scan)
+        )))
+    }
+
+    fn handle(&mut self, view: &str, event: ViewEvent, ctx: &Invocation) -> Result<(), Error> {
+        if view != VIEW {
+            return Ok(());
+        }
+        let project = ctx.project().ok_or("no project is open")?;
+        let mut changed = false;
+        if let Some(row) = event.table_activate() {
+            // Double-click: fetch that one repository, the same action the status
+            // bar menu runs for an entry.
+            self.ensure_scanned(&project)?;
+            let repo = self
+                .cached(&project)
+                .and_then(|scan| scan.repos.get(row as usize).cloned());
+            if let Some(repo) = repo {
+                fetch_one(&project, &repo)?;
+                self.refresh(&project)?;
+                changed = true;
+            }
+        } else if let ViewEvent::Button(id) = &event {
+            match id.as_str() {
+                "refresh" => {
+                    self.refresh(&project)?;
+                    changed = true;
+                }
+                "fetch-all" => {
+                    self.ensure_scanned(&project)?;
+                    let repos = self
+                        .cached(&project)
+                        .map(|scan| scan.repos.clone())
+                        .unwrap_or_default();
+                    let message = fetch_all(&project, &repos)?;
+                    self.refresh(&project)?;
+                    changed = true;
+                    if let Some(message) = message {
+                        host::notify(NotificationLevel::Info, "Git Submodules", &message);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if changed {
+            host::refresh_view(VIEW);
+        }
+        Ok(())
+    }
+}
+
+register_plugin!(GitSubmodules, views);
 
 #[cfg(test)]
 mod tests {
@@ -791,29 +867,47 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_carries_the_number_that_is_waiting() {
-        assert_eq!(icon_of(&repo("core", 0, 0, 0)), None);
-        assert_eq!(
-            icon_of(&repo("core", 0, 1, 4)).as_deref(),
-            Some("git-behind-1")
-        );
-        assert_eq!(
-            icon_of(&repo("core", 0, 0, 4)).as_deref(),
-            Some("git-dirty-4")
-        );
-        assert_eq!(
-            icon_of(&repo("core", 3, 0, 0)).as_deref(),
-            Some("git-ahead-3")
-        );
-        assert_eq!(counted_icon("behind", 33), "git-behind-many");
-        let local = Repo {
-            has_upstream: false,
-            ahead: 4,
-            behind: 5,
-            dirty: 2,
-            ..repo("core", 0, 0, 0)
+    fn the_view_lists_every_repository_with_its_counts() {
+        let host = MockHost::install();
+        host.set_project_root(Some("/workspace"));
+        host.set_vcs_repositories(vec![
+            repository("/workspace", "", "dev"),
+            repository("/workspace/sub", "sub", "dev"),
+        ]);
+
+        let mut plugin = GitSubmodules::default();
+        plugin.handle_events(&[Event::Scheduled], &host.invocation());
+        let view = plugin
+            .render("submodules", None, &host.invocation())
+            .expect("the view renders");
+
+        let Body::Table(table) = view.body else {
+            panic!("the view lists the repositories as a table");
         };
-        assert_eq!(icon_of(&local).as_deref(), Some("git-dirty-2"));
+        assert_eq!(table.columns[0], "Repository");
+        assert_eq!(table.total_rows, 2);
+        assert_eq!(table.rows[0][0], "sub");
+        assert_eq!(table.rows[0][1], "dev");
+        assert_eq!(table.rows[1][0], "workspace");
+        assert!(
+            view.status
+                .expect("a status line")
+                .contains("2 repositories"),
+            "the status line counts them"
+        );
+    }
+
+    #[test]
+    fn a_project_without_repositories_says_so() {
+        let host = MockHost::install();
+        host.set_project_root(Some("/empty"));
+
+        let mut plugin = GitSubmodules::default();
+        let view = plugin
+            .render("submodules", None, &host.invocation())
+            .expect("the view renders");
+
+        assert!(matches!(view.body, Body::Message(_)));
     }
 
     #[test]

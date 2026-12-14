@@ -1,12 +1,12 @@
 id = "shida.git-submodules"
 name = "Git Submodules"
-version = "0.3.7"
-description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in one status bar item and after each folder in the project tree."
+version = "0.3.8"
+description = "Shows every Git worktree of an open workspace - submodules included - with its branch, ahead/behind and dirty counts, in a status bar item and in a tool window."
 authors = ["shida"]
 homepage = "https://github.com/sdwchuang/openidea-plugin-git-submodules"
 license = "MIT"
 icon = "icon.svg"
-change-notes = "0.3.7 - the count icon is the number itself in the state's colour (-3 behind, *3 dirty, +3 ahead) instead of a digit in a filled circle, which read as the IDE's error badge; behind is blue, a pull is not an error. 0.3.6 - the count lives inside the icon. 0.3.0 - one scan writes the tree and the status bar, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
+change-notes = "0.3.8 - the repositories move into a tool window of their own: a table with Repository, Branch, Behind, Ahead and Changed, a Refresh and a Fetch all button, and a status line with the last scan. The project tree is no longer annotated at all - the IDE draws a repository root's branch itself, keeps one annotation per path, and the only way to keep a number at the name was to replace the folder icon. 0.3.0 - one scan feeds every surface, a scan in flight shows its progress, VCS changes are throttled by minIntervalSeconds. 0.2.4 - a status bar item and a scan per window. 0.2.3 - a single-repository project shows its own repository. 0.2.2 - switching projects drops the previous scan. 0.2.1 - a workspace below its super-project reports the enclosing worktree. 0.2.0 - per-repository fetch, settings. 0.1.0 - first release."
 categories = ["vcs"]
 engines.openidea = "^1.19"
 wasm = "dist/plugin.wasm"
@@ -38,155 +38,6 @@ id = "fetch-one"
 title = "Git Submodules: Fetch One Repository"
 category = "Git Submodules"
 
-# One icon per state and count, so the number sits inside the icon that replaces
-# the folder's own: a badge would land in the tree's right-hand slot instead.
-
-[[contributes.fileIcons]]
-id = "git-behind-1"
-icon = "icons/git-behind-1.svg"
-iconDark = "icons/git-behind-1.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-2"
-icon = "icons/git-behind-2.svg"
-iconDark = "icons/git-behind-2.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-3"
-icon = "icons/git-behind-3.svg"
-iconDark = "icons/git-behind-3.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-4"
-icon = "icons/git-behind-4.svg"
-iconDark = "icons/git-behind-4.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-5"
-icon = "icons/git-behind-5.svg"
-iconDark = "icons/git-behind-5.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-6"
-icon = "icons/git-behind-6.svg"
-iconDark = "icons/git-behind-6.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-7"
-icon = "icons/git-behind-7.svg"
-iconDark = "icons/git-behind-7.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-8"
-icon = "icons/git-behind-8.svg"
-iconDark = "icons/git-behind-8.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-9"
-icon = "icons/git-behind-9.svg"
-iconDark = "icons/git-behind-9.svg"
-
-[[contributes.fileIcons]]
-id = "git-behind-many"
-icon = "icons/git-behind-many.svg"
-iconDark = "icons/git-behind-many.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-1"
-icon = "icons/git-ahead-1.svg"
-iconDark = "icons/git-ahead-1.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-2"
-icon = "icons/git-ahead-2.svg"
-iconDark = "icons/git-ahead-2.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-3"
-icon = "icons/git-ahead-3.svg"
-iconDark = "icons/git-ahead-3.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-4"
-icon = "icons/git-ahead-4.svg"
-iconDark = "icons/git-ahead-4.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-5"
-icon = "icons/git-ahead-5.svg"
-iconDark = "icons/git-ahead-5.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-6"
-icon = "icons/git-ahead-6.svg"
-iconDark = "icons/git-ahead-6.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-7"
-icon = "icons/git-ahead-7.svg"
-iconDark = "icons/git-ahead-7.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-8"
-icon = "icons/git-ahead-8.svg"
-iconDark = "icons/git-ahead-8.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-9"
-icon = "icons/git-ahead-9.svg"
-iconDark = "icons/git-ahead-9.svg"
-
-[[contributes.fileIcons]]
-id = "git-ahead-many"
-icon = "icons/git-ahead-many.svg"
-iconDark = "icons/git-ahead-many.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-1"
-icon = "icons/git-dirty-1.svg"
-iconDark = "icons/git-dirty-1.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-2"
-icon = "icons/git-dirty-2.svg"
-iconDark = "icons/git-dirty-2.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-3"
-icon = "icons/git-dirty-3.svg"
-iconDark = "icons/git-dirty-3.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-4"
-icon = "icons/git-dirty-4.svg"
-iconDark = "icons/git-dirty-4.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-5"
-icon = "icons/git-dirty-5.svg"
-iconDark = "icons/git-dirty-5.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-6"
-icon = "icons/git-dirty-6.svg"
-iconDark = "icons/git-dirty-6.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-7"
-icon = "icons/git-dirty-7.svg"
-iconDark = "icons/git-dirty-7.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-8"
-icon = "icons/git-dirty-8.svg"
-iconDark = "icons/git-dirty-8.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-9"
-icon = "icons/git-dirty-9.svg"
-iconDark = "icons/git-dirty-9.svg"
-
-[[contributes.fileIcons]]
-id = "git-dirty-many"
-icon = "icons/git-dirty-many.svg"
-iconDark = "icons/git-dirty-many.svg"
+[[contributes.views]]
+id = "submodules"
+title = "Git Submodules"
