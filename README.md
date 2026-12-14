@@ -10,7 +10,10 @@ each submodule — with its branch, ahead/behind and dirty counts.
   worktrees `git status` answered for, and one line per repository.
 - **Click the item**: the list of every repository, `Refresh now`, and
   `Fetch all`; picking a repository runs `git fetch --prune` on that one only.
-- **Project tree**: each repository folder carries a note such as `dev↓6✎2`.
+- **Project tree**: each repository folder carries a note such as `dev +1 -2 *3`
+  (ahead, behind, dirty). The note is plain ASCII because the tree drops the
+  arrows and the pencil the status bar draws; a branch with no counts shows just
+  its name.
 - **Commands**: `Git Submodules: Refresh`, `Fetch All`, `Fetch One Repository`.
 
 ## Requirements
@@ -55,7 +58,9 @@ re-renders the last scan.
   scanning untracked directories is the slowest part of `git status` on a large
   checkout.
 - The status bar item and the tree notes are written from the same scan, in the
-  same call, so they always describe the same moment.
+  same call, so they always describe the same moment. They differ in characters
+  only: the tree note is ASCII (`+1 -2 *3`), the status bar and the menu use
+  `↑ ↓ ✎`, because the tree renders the note without them.
 - The scan is a background task and reports progress once per repository: in the
   status bar, in the tooltip and in the task list. With the default concurrency
   it takes a few seconds for two dozen repositories.
