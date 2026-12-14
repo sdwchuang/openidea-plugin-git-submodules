@@ -10,15 +10,13 @@ each submodule — with its branch, ahead/behind and dirty counts.
   worktrees `git status` answered for, and one line per repository.
 - **Click the item**: the list of every repository, `Refresh now`, and
   `Fetch all`; picking a repository runs `git fetch --prune` on that one only.
-- **Project tree**: each repository folder carries a counted state icon in place of
-  the folder icon: a red circle with the count of commits behind, an amber one
-  with the number of uncommitted files, a green one with the count ahead (behind
-  wins over dirty, dirty over ahead; above nine the icon shows `9+`). A clean
-  repository keeps its own folder icon. Hover it for the branch, the root and all
-  three counts. The branch label beside the name is the IDE's own: a note set here
-  is replaced by it, and the tree keeps one annotation per path, so a badge and an
-  icon cannot both sit on the same folder — the number therefore rides inside the
-  icon.
+- **Project tree**: each repository folder carries a count in place of its folder
+  icon — `-3` in blue (commits behind), `*4` in amber (uncommitted files), `+2` in
+  green (commits ahead), `9+` above nine. Behind wins over dirty, dirty over ahead;
+  a clean repository keeps its own folder icon. The number is the icon itself (no
+  disc behind it, which would read as an error badge), and the tree keeps one
+  annotation per path, so a badge and an icon cannot both sit on a folder. Hover it
+  for the branch, the root and all three counts.
 - **Commands**: `Git Submodules: Refresh`, `Fetch All`, `Fetch One Repository`.
 
 ## Requirements
